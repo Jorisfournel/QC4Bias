@@ -1,0 +1,22 @@
+Here is structure of this code repositery:
+
+1° DSCreation: code to extract meta information (InformationExtraction) and preprocess imaging data into a unified format.  
+               Your must first extract meta informations into a dataframe (df_infos), define a folder path indicating
+               where to create the processed dataset and feed both to CreateQC4BiasDataset(df_infos, root_ds_final) function
+               from DSCreation.DSCreation.
+               
+               All your future experiments will then use this created dataset in various ways according to your will. 
+               
+To come:
+
+2° Segmentation: Code regarding the segmentation task: generator, models, losses, training, inference function.
+
+3° Evaluation: Code for GT and quality control based segmentation evaluation: generator, QC models, QC inference, GT evaluation.
+
+4° Mitigation: Code for adding pseudo annotations to a training set: filtering and saving functions.
+
+5° Integration: Code where everything is integrated together in order to run a bias mitigation experiment over a selected attribute
+                of the data. 
+
+
+

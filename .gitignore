@@ -1,0 +1,24 @@
+# Poids de modèles
+*.pth
+*.pt
+*.h5
+*.keras
+*.pkl
+*.joblib
+*.onnx
+*.pb
+*.model
+
+# Dossiers de poids
+**/Weights/
+models/
+weights/
+checkpoints/
+saved_models/
+__pycache__/
+*.pyc
+
+# Fichiers temporaires
+*.tmp
+*.log
+nohup.out
