@@ -13,6 +13,7 @@
 **/Weights/
 models/
 weights/
+Test_Dataset_Final/
 checkpoints/
 saved_models/
 __pycache__/
@@ -22,3 +23,22 @@ __pycache__/
 *.tmp
 *.log
 nohup.out
+
+# Python packaging
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Experiments output (large)
+Experiments/

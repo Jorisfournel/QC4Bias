@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:deepwiki.com)",
+      "Read(//dev/**)",
+      "Bash(python3 -m venv venv)",
+      "Bash(source venv/bin/activate)",
+      "Bash(pip install --upgrade pip setuptools wheel)",
+      "Bash(conda --version)",
+      "Bash(pip --version)",
+      "Bash(pip3 --version)",
+      "Read(//home/jorfo/**)",
+      "Read(//home/jorfo/miniforge3/**)",
+      "Bash(source /home/jorfo/miniforge3/envs/qc4bias/bin/activate)",
+      "Bash(pip show tensorflow tensorflow-cpu)",
+      "Bash(conda info --envs)",
+      "Bash(source activate qc4bias)",
+      "Bash(conda activate qc4bias)",
+      "Bash(python -c \"import tensorflow as tf; print\\(tf.__version__\\); print\\(tf.config.list_physical_devices\\(''GPU''\\)\\)\")",
+      "Bash(nvidia-smi)",
+      "Bash(python -:*)",
+      "Bash(python3 -:*)",
+      "Bash(conda run:*)",
+      "Bash(/home/jorfo/miniforge3/bin/conda run:*)",
+      "Bash(python experiments/rerun_qc_mc1do_training1.py)",
+      "Bash(python3 experiments/rerun_qc_mc1do_training1.py)"
+    ],
+    "additionalDirectories": [
+      "/home/jorfo/Documents/Codage/Jupyter_Clean/QC4Bias/$dir"
+    ]
+  }
+}

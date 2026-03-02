@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qc4bias"
+version = "0.1.0"
+description = "Quality Control for Bias detection and mitigation in cardiac MRI segmentation"
+readme = "README.md"
+requires-python = ">=3.8"
+license = {text = "MIT"}
+
+dependencies = [
+    "numpy>=1.18",
+    "pandas>=0.25",
+    "opencv-python>=4.1",
+    "matplotlib>=3.1",
+    "scipy>=1.4",
+    "scikit-image>=0.17",
+    "natsort>=6.0",
+    "imgaug>=0.4",
+    "medpy>=0.4",
+    "tqdm>=4.46",
+    "Pillow>=6.1",
+    "plotly>=4.14",
+    "kaleido",
+]
+
+[project.optional-dependencies]
+# TensorFlow + support GPU (CUDA via nvidia wheels)
+#   pip install -e ".[tf]"
+tf = [
+    "tensorflow[and-cuda]>=2.12",
+]
+# PyTorch + SMP 0.5 (timm inclus comme dépendance de SMP)
+#   pip install -e ".[pytorch]"
+pytorch = [
+    "torch>=2.0",
+    "torchvision>=0.15",
+    "segmentation-models-pytorch>=0.5",
+    "timm>=0.9",
+]
+# MedSAM : PyTorch + segment-anything
+#   pip install -e ".[medsam]"
+#   Puis télécharger les poids :
+#   wget -O Weights/medsam_vit_b.pth https://dl.fbaipublicfiles.com/segment_anything/sam_vit_b_01ec64.pth
+medsam = [
+    "torch>=2.0",
+    "torchvision>=0.15",
+    "segment-anything",
+]
+# DINOv2 : timm (poids téléchargés automatiquement depuis HuggingFace au 1er appel)
+#   pip install -e ".[dinov2]"
+dinov2 = [
+    "torch>=2.0",
+    "torchvision>=0.15",
+    "timm>=0.9",
+]
+# Tout
+#   pip install -e ".[all]"
+all = [
+    "qc4bias[tf,pytorch,medsam,dinov2]",
+]
+dev = [
+    "pytest",
+    "flake8",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
