@@ -209,6 +209,13 @@ class SegDataset(Dataset):
         return img_tensor, mask_tensor, rec
 
 
+def _collate_fn(batch):
+    imgs  = torch.stack([item[0] for item in batch])
+    masks = torch.stack([item[1] for item in batch])
+    metas = {key: [item[2][key] for item in batch] for key in batch[0][2]}
+    return imgs, masks, metas
+
+
 def build_dataloader(
     records: list[dict],
     batch_size: int = 16,
@@ -228,4 +235,5 @@ def build_dataloader(
         num_workers=num_workers,
         pin_memory=True,
         drop_last=False,
+        collate_fn=_collate_fn,
     )
