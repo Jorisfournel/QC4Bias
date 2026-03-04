@@ -58,10 +58,12 @@ class DiceLossTarget(nn.Module):
             weights = list(class_weights)
 
         self.register_buffer('weights', torch.tensor(weights, dtype=torch.float32))
+        self.register_buffer('target_dsc_t', torch.tensor(target_dsc, dtype=torch.float32))
 
     def set_target(self, target_dsc: float):
         """Permet de changer dynamiquement la cible sans recréer l'objet."""
         self.target_dsc = target_dsc
+        self.target_dsc_t.fill_(target_dsc)
 
     def forward(self, logits: torch.Tensor, y_true: torch.Tensor) -> torch.Tensor:
         """
@@ -83,7 +85,7 @@ class DiceLossTarget(nn.Module):
         dsc = (2.0 * intersection + smooth) / (sum_pred + sum_true + smooth)  # (C,)
 
         # Pénalité absolue par rapport à la cible
-        penalty = torch.abs(dsc - self.target_dsc) * self.weights
+        penalty = torch.abs(dsc - self.target_dsc_t) * self.weights
         return penalty.sum()
 
 
