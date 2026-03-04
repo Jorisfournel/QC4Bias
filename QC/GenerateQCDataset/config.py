@@ -10,7 +10,7 @@ import os
 
 # Racine du projet QC4Bias
 ROOT_QC4BIAS = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), '..', 'QC4Bias')
+    os.path.join(os.path.dirname(__file__), '..', '..')
 )
 
 # Dataset d'entrée (dossier contenant les sous-dossiers ACDC/, M&M/, etc.)
@@ -21,11 +21,11 @@ DF_DATASET_PATH = os.path.join(DATASET_ROOT, 'df_dataset.csv')
 
 # Dossier de sortie pour les prédictions et dataframes
 OUTPUT_DIR = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), 'output')
+    os.path.join('/disk01/Joris/Training/QC_DS_Archs', 'output')
 )
 
 # Ancien dataset QC à fusionner en option (laisser None pour ignorer)
-OLD_QC_DATASET_PATH = '/home/jorfo/Documents/Données/QC_Data_2024/datas/df_2D_ultbal.csv'
+OLD_QC_DATASET_PATH = '/disk01/Joris/Training/UK_QC/df_2D_ultbal.csv'
 
 # ── Filtres dataset ───────────────────────────────────────────────────────────
 
