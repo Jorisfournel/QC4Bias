@@ -26,7 +26,11 @@ import sys
 import argparse
 import importlib
 
+import numpy as np
 import pandas as pd
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
 
 # Permettre l'import des modules locaux
 sys.path.insert(0, os.path.dirname(__file__))
@@ -35,6 +39,7 @@ import config as cfg
 from dataset import build_file_list
 from generate_per_arch import generate_for_arch
 from build_final_dataframe import build_global_df
+from histogram_tracker import HistogramTracker
 
 
 # ── Parsing des arguments ─────────────────────────────────────────────────────
@@ -113,6 +118,98 @@ def is_already_done(arch: str, encoder: str, output_dir: str) -> bool:
     return tracker.is_balanced()
 
 
+# ── Visualisation globale de la progression ───────────────────────────────────
+
+def plot_global_progress(output_dir: str, archs_to_run: list[tuple]) -> None:
+    """
+    Génère une figure de progression globale agrégée sur toutes les
+    architectures déjà traitées.
+
+    Panneau gauche : heatmap architectures × bins DSC.
+    Panneau droit  : histogramme agrégé (somme de tous les counts).
+
+    Sauvegardée dans output_dir/figures/_global/global_progress_NNarchs.png.
+    """
+    fig_dir = os.path.join(output_dir, 'figures', '_global')
+    os.makedirs(fig_dir, exist_ok=True)
+
+    # Charger les trackers disponibles (dans l'ordre des archs planifiées)
+    trackers_ordered = []
+    model_ids        = []
+    for arch, encoder, _ in archs_to_run:
+        model_id  = f"{arch}_{encoder}"
+        hist_path = os.path.join(output_dir, 'histograms', f'hist_{model_id}.json')
+        if os.path.exists(hist_path):
+            trackers_ordered.append(HistogramTracker.load(hist_path))
+            model_ids.append(model_id)
+
+    if not trackers_ordered:
+        return
+
+    n_archs    = len(trackers_ordered)
+    n_bins     = trackers_ordered[0].n_bins
+    min_count  = trackers_ordered[0].min_count_per_bin
+    bin_edges  = trackers_ordered[0].bin_edges
+    centers    = (bin_edges[:-1] + bin_edges[1:]) / 2.0
+
+    global_counts  = sum(t.counts for t in trackers_ordered)
+    n_filled_global = int((global_counts >= min_count).sum())
+
+    # Heatmap arches × bins
+    heatmap = np.array([t.counts for t in trackers_ordered], dtype=np.float64)
+
+    fig, axes = plt.subplots(1, 2, figsize=(16, max(4, 0.45 * n_archs + 2)))
+    fig.suptitle(
+        f'Progression globale — {n_archs}/{len(archs_to_run)} arch(s) traitées  |  '
+        f'Global : {int(global_counts.sum()):,} masques, {n_filled_global}/{n_bins} bins ≥ {min_count:,}',
+        fontsize=11, fontweight='bold'
+    )
+
+    # ── Panneau 1 : heatmap ──────────────────────────────────────────────────
+    ax1 = axes[0]
+    vmax = max(min_count * 2, int(heatmap.max()) or 1)
+    im   = ax1.imshow(
+        heatmap, aspect='auto', origin='upper',
+        extent=[0, 1, n_archs, 0],
+        cmap='YlOrRd', interpolation='nearest',
+        vmin=0, vmax=vmax,
+    )
+    # Ligne verticale au seuil min_count (normalisée sur l'axe couleur → pas applicable,
+    # mais on peut marquer les bins remplis en ajoutant un contour)
+    filled_mask = (heatmap >= min_count).astype(float)
+    ax1.contour(
+        filled_mask,
+        levels=[0.5],
+        colors='green', linewidths=0.6,
+        extent=[0, 1, n_archs, 0],
+    )
+    ax1.set_xlabel('DSC (classe primaire)')
+    ax1.set_ylabel('Architecture')
+    ax1.set_yticks(np.arange(n_archs) + 0.5)
+    ax1.set_yticklabels(model_ids, fontsize=6)
+    ax1.set_title('Couverture par architecture (vert = bin rempli)')
+    plt.colorbar(im, ax=ax1, label='Nb masques', pad=0.02)
+
+    # ── Panneau 2 : histogramme agrégé ──────────────────────────────────────
+    ax2 = axes[1]
+    colors = ['#5cb85c' if c >= min_count else '#d9534f' for c in global_counts]
+    ax2.bar(centers, global_counts, width=1.0 / n_bins * 0.9,
+            color=colors, edgecolor='white', linewidth=0.4)
+    ax2.axhline(y=min_count, color='orange', linestyle='--', linewidth=1.5,
+                label=f'seuil / arch = {min_count:,}')
+    ax2.set_xlabel('DSC (classe primaire)')
+    ax2.set_ylabel('Nb masques (toutes archs)')
+    ax2.set_title('Histogramme global agrégé')
+    ax2.legend(fontsize=8)
+    ax2.yaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: f'{int(x):,}'))
+
+    fig.tight_layout()
+    fig_path = os.path.join(fig_dir, f'global_progress_{n_archs:02d}archs.png')
+    fig.savefig(fig_path, dpi=120, bbox_inches='tight')
+    plt.close(fig)
+    print(f"[run_all] Figure globale → {fig_path}")
+
+
 # ── Point d'entrée ────────────────────────────────────────────────────────────
 
 def main():
@@ -164,6 +261,7 @@ def main():
             df_path = os.path.join(output_dir, 'dataframes', f'df_{model_id}.csv')
             if os.path.exists(df_path):
                 all_dfs.append(pd.read_csv(df_path))
+            plot_global_progress(output_dir, archs_to_run)
             continue
 
         print(f"\n{'═'*70}")
@@ -180,6 +278,7 @@ def main():
                 cfg=cfg,
             )
             all_dfs.append(df_arch)
+            plot_global_progress(output_dir, archs_to_run)
 
         except Exception as e:
             import traceback

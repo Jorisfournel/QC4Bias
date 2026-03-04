@@ -89,6 +89,7 @@ def _save_salve_and_update_df(
     df_arch: pd.DataFrame,
     primary_class: int,
     batch_size: int = 32,
+    count_for_balance: bool = True,
 ) -> pd.DataFrame:
     """
     1. Inférence sur tous les records.
@@ -145,7 +146,7 @@ def _save_salve_and_update_df(
         dsc_primary.append(res.get(f'dc_class{primary_class}', 0.0))
 
     # Mise à jour de l'histogramme + enregistrement historique
-    tracker.update(dsc_primary)
+    tracker.update(dsc_primary, count_for_balance=count_for_balance)
     tracker.record_salve(
         epoch=epoch,
         phase=phase,
@@ -286,44 +287,86 @@ def generate_for_arch(
     dense_steps = max(1, int(0.1 * total_steps))   # 10 % du dataset en phase dense
 
     # ═══════════════════════════════════════════════════════════════════════
-    # PHASE 1 : entraînement avec DiceLossTarget (qualité variable)
+    # PHASE 1 : WeightedBceDiceLoss depuis initialisation aléatoire
+    # Le modèle traverse naturellement DSC 0→1 ; l'échantillonnage dense
+    # en début de training capture tout le spectre de qualité.
     # ═══════════════════════════════════════════════════════════════════════
-    print(f"\n[{model_id}] ══ PHASE 1 : DiceLossTarget ══")
+    print(f"\n[{model_id}] ══ PHASE 1 : Haute qualité depuis init aléatoire ══")
+    print(f"           {tracker.summary()}")
 
-    criterion_target = DiceLossTarget(
-        target_dsc=cfg.TARGET_DSC_SEQUENCE[0],
-        n_classes=cfg.N_CLASSES,
-    ).to(device)
+    criterion_hq = WeightedBceDiceLoss(n_classes=cfg.N_CLASSES).to(device)
     optimizer = optim.Adam(model.parameters(),
                            lr=cfg.LEARNING_RATE, weight_decay=cfg.WEIGHT_DECAY)
 
-    # Séquence de targets initiaux + targets adaptatifs
-    target_sequence = list(cfg.TARGET_DSC_SEQUENCE)
+    global_epoch = 0
 
-    global_epoch   = 0
-    phase_idx      = 0
+    for local_epoch in range(cfg.N_EPOCHS_HIGH_QUALITY):
+        is_dense = (local_epoch < cfg.DENSE_SAMPLING_EPOCHS)
+        n_steps  = dense_steps if is_dense else None
 
-    while phase_idx < len(target_sequence) and not tracker.is_balanced():
+        loss = _train_one_epoch(model, train_loader, criterion_hq,
+                                optimizer, device, n_steps=n_steps)
 
-        current_target = target_sequence[phase_idx]
-        criterion_target.set_target(current_target)
+        interval = N_DENSE_INTERVAL if is_dense else N_HIGH_INTERVAL
+        if local_epoch % interval == 0:
+            salve_name = f"epoch{global_epoch:04d}_hq"
+            salve_dir  = os.path.join(pred_root, salve_name)
 
-        print(f"\n[{model_id}] Phase 1.{phase_idx + 1}  target_dsc={current_target:.2f}")
+            df_arch = _save_salve_and_update_df(
+                model, records, device, salve_dir,
+                arch, encoder_name, global_epoch, 1.0,
+                phase='high',
+                n_classes=cfg.N_CLASSES,
+                tracker=tracker,
+                df_arch=df_arch,
+                primary_class=cfg.PRIMARY_CLASS_FOR_BALANCE,
+                batch_size=cfg.BATCH_SIZE * 2,
+                count_for_balance=False,
+            )
+
+            df_arch.to_csv(df_path, index=False)
+            tracker.save(hist_path)
+            fig_path = os.path.join(fig_dir, f'hist_epoch{global_epoch:04d}_hq.png')
+            tracker.plot_history(fig_path, title=f'{model_id} – epoch {global_epoch} [hq]')
+
+            n_rows = len(df_arch)
+            print(f"  epoch {global_epoch:4d}  loss={loss:.4f}  {tracker.summary()}")
+            print(f"           DF  → {df_path}  ({n_rows:,} lignes)")
+
+            if tracker.is_balanced():
+                print(f"[{model_id}] Histogramme équilibré → arrêt Phase 1.")
+                break
+
+        global_epoch += 1
+
+    # ═══════════════════════════════════════════════════════════════════════
+    # PHASE 2 : Targets adaptatifs (remplir les bins encore vides)
+    # ═══════════════════════════════════════════════════════════════════════
+    print(f"\n[{model_id}] ══ PHASE 2 : Targets adaptatifs ══")
+    print(f"           {tracker.summary()}")
+
+    for phase_idx in range(cfg.MAX_ADAPTIVE_PHASES):
+        if tracker.is_balanced():
+            print(f"[{model_id}] Histogramme équilibré → arrêt Phase 2.")
+            break
+
+        current_target = tracker.next_target_dsc()
+        criterion_target = DiceLossTarget(
+            target_dsc=current_target,
+            n_classes=cfg.N_CLASSES,
+        ).to(device)
+        optimizer_adaptive = optim.Adam(model.parameters(),
+                                        lr=cfg.LEARNING_RATE * 0.5,
+                                        weight_decay=cfg.WEIGHT_DECAY)
+
+        print(f"\n[{model_id}] Phase 2.{phase_idx + 1}  target_dsc={current_target:.2f}")
         print(f"           {tracker.summary()}")
 
-        for local_epoch in range(cfg.EPOCHS_PER_TARGET):
-
-            is_dense = (local_epoch < cfg.DENSE_SAMPLING_EPOCHS)
-            n_steps  = dense_steps if is_dense else None
-
+        for local_epoch in range(cfg.EPOCHS_PER_ADAPTIVE_PHASE):
             loss = _train_one_epoch(model, train_loader, criterion_target,
-                                    optimizer, device, n_steps=n_steps)
+                                    optimizer_adaptive, device)
 
-            # Décider si on sauvegarde cette epoch
-            interval = N_DENSE_INTERVAL if is_dense else N_SPARSE_INTERVAL
-            should_save = (local_epoch % interval == 0)
-
-            if should_save:
+            if local_epoch % N_SPARSE_INTERVAL == 0:
                 salve_name = f"epoch{global_epoch:04d}_tgt{current_target:.2f}"
                 salve_dir  = os.path.join(pred_root, salve_name)
 
@@ -338,78 +381,86 @@ def generate_for_arch(
                     batch_size=cfg.BATCH_SIZE * 2,
                 )
 
-                # Sauvegarde incrémentale
                 df_arch.to_csv(df_path, index=False)
                 tracker.save(hist_path)
-                fig_path = os.path.join(fig_dir, f'hist_epoch{global_epoch:04d}.png')
-                tracker.plot_history(fig_path, title=f'{model_id} – epoch {global_epoch}')
+                fig_path = os.path.join(fig_dir, f'hist_epoch{global_epoch:04d}_tgt.png')
+                tracker.plot_history(fig_path, title=f'{model_id} – epoch {global_epoch} [tgt={current_target:.2f}]')
 
                 n_rows = len(df_arch)
                 print(f"  epoch {global_epoch:4d}  loss={loss:.4f}  {tracker.summary()}")
                 print(f"           DF  → {df_path}  ({n_rows:,} lignes)")
-                print(f"           Fig → {fig_path}")
 
                 if tracker.is_balanced():
-                    print(f"[{model_id}] Histogramme équilibré → arrêt Phase 1.")
+                    print(f"[{model_id}] Histogramme équilibré → arrêt Phase 2.")
+                    break
+
+                if tracker.target_bins_filled(current_target):
+                    print(f"  Bins cibles pour target={current_target:.2f} remplis → prochain target.")
                     break
 
             global_epoch += 1
 
-        # Ajouter des targets adaptatifs si l'histogramme n'est pas encore plein
-        if not tracker.is_balanced():
-            extra = tracker.suggest_target_sequence(n=cfg.MAX_ADAPTIVE_PHASES)
-            # Ajouter uniquement les nouveaux targets non déjà planifiés
-            for t in extra:
-                if t not in target_sequence:
-                    target_sequence.append(t)
-
-        phase_idx += 1
-
     # ═══════════════════════════════════════════════════════════════════════
-    # PHASE 2 : WeightedBceDiceLoss (haute qualité, bins hauts)
+    # PHASE 3 (optionnelle) : itération brute sur TARGET_DSC_SEQUENCE
+    # Activée via cfg.USE_TARGET_SEQUENCE = True
     # ═══════════════════════════════════════════════════════════════════════
-    print(f"\n[{model_id}] ══ PHASE 2 : WeightedBceDiceLoss ══")
-    print(f"           {tracker.summary()}")
+    if not tracker.is_balanced() and getattr(cfg, 'USE_TARGET_SEQUENCE', False):
+        print(f"\n[{model_id}] ══ PHASE 3 : Itération brute TARGET_DSC_SEQUENCE ══")
+        print(f"           {tracker.summary()}")
 
-    criterion_hq = WeightedBceDiceLoss(n_classes=cfg.N_CLASSES).to(device)
-    optimizer_hq = optim.Adam(model.parameters(),
-                              lr=cfg.LEARNING_RATE * 0.5,
-                              weight_decay=cfg.WEIGHT_DECAY)
+        criterion_seq = DiceLossTarget(
+            target_dsc=cfg.TARGET_DSC_SEQUENCE[0],
+            n_classes=cfg.N_CLASSES,
+        ).to(device)
+        optimizer_seq = optim.Adam(model.parameters(),
+                                   lr=cfg.LEARNING_RATE,
+                                   weight_decay=cfg.WEIGHT_DECAY)
 
-    for local_epoch in range(cfg.N_EPOCHS_HIGH_QUALITY):
-        loss = _train_one_epoch(model, train_loader, criterion_hq,
-                                optimizer_hq, device)
-
-        if local_epoch % N_HIGH_INTERVAL == 0:
-            salve_name = f"epoch{global_epoch:04d}_high"
-            salve_dir  = os.path.join(pred_root, salve_name)
-
-            df_arch = _save_salve_and_update_df(
-                model, records, device, salve_dir,
-                arch, encoder_name, global_epoch, 1.0,
-                phase='high',
-                n_classes=cfg.N_CLASSES,
-                tracker=tracker,
-                df_arch=df_arch,
-                primary_class=cfg.PRIMARY_CLASS_FOR_BALANCE,
-                batch_size=cfg.BATCH_SIZE * 2,
-            )
-
-            df_arch.to_csv(df_path, index=False)
-            tracker.save(hist_path)
-            fig_path = os.path.join(fig_dir, f'hist_epoch{global_epoch:04d}_high.png')
-            tracker.plot_history(fig_path, title=f'{model_id} – epoch {global_epoch} [high]')
-
-            n_rows = len(df_arch)
-            print(f"  epoch {global_epoch:4d}  loss={loss:.4f}  {tracker.summary()}")
-            print(f"           DF  → {df_path}  ({n_rows:,} lignes)")
-            print(f"           Fig → {fig_path}")
-
+        for seq_idx, seq_target in enumerate(cfg.TARGET_DSC_SEQUENCE):
             if tracker.is_balanced():
-                print(f"[{model_id}] Histogramme équilibré → arrêt Phase 2.")
                 break
 
-        global_epoch += 1
+            criterion_seq.set_target(seq_target)
+            print(f"\n[{model_id}] Phase 3.{seq_idx + 1}  target_dsc={seq_target:.2f}")
+            print(f"           {tracker.summary()}")
+
+            for local_epoch in range(cfg.EPOCHS_PER_TARGET):
+                is_dense = (local_epoch < cfg.DENSE_SAMPLING_EPOCHS)
+                n_steps  = dense_steps if is_dense else None
+
+                loss = _train_one_epoch(model, train_loader, criterion_seq,
+                                        optimizer_seq, device, n_steps=n_steps)
+
+                interval = N_DENSE_INTERVAL if is_dense else N_SPARSE_INTERVAL
+                if local_epoch % interval == 0:
+                    salve_name = f"epoch{global_epoch:04d}_seq{seq_target:.2f}"
+                    salve_dir  = os.path.join(pred_root, salve_name)
+
+                    df_arch = _save_salve_and_update_df(
+                        model, records, device, salve_dir,
+                        arch, encoder_name, global_epoch, seq_target,
+                        phase='sequence',
+                        n_classes=cfg.N_CLASSES,
+                        tracker=tracker,
+                        df_arch=df_arch,
+                        primary_class=cfg.PRIMARY_CLASS_FOR_BALANCE,
+                        batch_size=cfg.BATCH_SIZE * 2,
+                    )
+
+                    df_arch.to_csv(df_path, index=False)
+                    tracker.save(hist_path)
+                    fig_path = os.path.join(fig_dir, f'hist_epoch{global_epoch:04d}_seq.png')
+                    tracker.plot_history(fig_path, title=f'{model_id} – epoch {global_epoch} [seq={seq_target:.2f}]')
+
+                    n_rows = len(df_arch)
+                    print(f"  epoch {global_epoch:4d}  loss={loss:.4f}  {tracker.summary()}")
+                    print(f"           DF  → {df_path}  ({n_rows:,} lignes)")
+
+                    if tracker.is_balanced():
+                        print(f"[{model_id}] Histogramme équilibré → arrêt Phase 3.")
+                        break
+
+                global_epoch += 1
 
     # ═══════════════════════════════════════════════════════════════════════
     # Finalisation

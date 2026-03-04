@@ -103,12 +103,15 @@ WEIGHT_DECAY  = 1e-5
 # Epochs où l'on sample les prédictions à chaque époque (variance maximale)
 DENSE_SAMPLING_EPOCHS = 20  # échantillonnage dense sur les N premières époques
 
-# Séquence de targets DSC cyclés durant la Phase 1
-# On commence large pour couvrir tout l'histogramme
-TARGET_DSC_SEQUENCE = [0.3, 0.5, 0.7, 0.5, 0.4, 0.6, 0.8]
+# Séquence de targets DSC (Phase 3, itération brute)
+TARGET_DSC_SEQUENCE = [0.3, 0.5, 0.7, 0.8]
 
-# Nombre d'époques par target DSC dans la séquence
+# Nombre d'époques par target DSC dans la séquence (Phase 3)
 EPOCHS_PER_TARGET = 30
+
+# Activer l'itération brute sur TARGET_DSC_SEQUENCE (Phase 3)
+# Désactivé par défaut : Phase 1 (hq depuis init) + Phase 2 (adaptatif) suffisent généralement
+USE_TARGET_SEQUENCE = False
 
 # Phase 2 : entraînement avec weighted_bce_dice_loss (haute qualité)
 N_EPOCHS_HIGH_QUALITY = 100
@@ -121,8 +124,8 @@ EPOCHS_PER_ADAPTIVE_PHASE = 40
 # ── Histogramme ───────────────────────────────────────────────────────────────
 
 N_BINS = 20                      # bins entre [0, 1]
-MIN_COUNT_PER_BIN = 2_000        # seuil de remplissage par bin
-MIN_BIN_COVERAGE = 0.80          # fraction minimale de bins remplis pour stopper
+MIN_COUNT_PER_BIN = N_TARGET_MASKS_PER_ARCH / N_BINS   # seuil de remplissage par bin
+MIN_BIN_COVERAGE = 0.90          # fraction minimale de bins remplis pour stopper
 
 # ── Device ────────────────────────────────────────────────────────────────────
 

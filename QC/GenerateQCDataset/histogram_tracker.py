@@ -57,9 +57,10 @@ class HistogramTracker:
         self.primary_class      = primary_class
 
         # Histogramme cumulatif courant
-        self.counts    = np.zeros(n_bins, dtype=np.int64)
-        self.total     = 0
-        self.bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
+        self.counts          = np.zeros(n_bins, dtype=np.int64)
+        self.total           = 0   # tous les masques (toutes phases)
+        self.total_balanced  = 0   # masques des phases d'équilibrage (target/sequence)
+        self.bin_edges       = np.linspace(0.0, 1.0, n_bins + 1)
 
         # Historique : une entrée par salve enregistrée via record_salve()
         # Chaque entrée : {'epoch', 'phase', 'target_dsc', 'counts_snapshot',
@@ -68,8 +69,17 @@ class HistogramTracker:
 
     # ── Mise à jour ──────────────────────────────────────────────────────────
 
-    def update(self, dsc_values: Sequence[float]) -> None:
-        """Ajoute des valeurs DSC à l'histogramme cumulatif."""
+    def update(self, dsc_values: Sequence[float], count_for_balance: bool = True) -> None:
+        """
+        Ajoute des valeurs DSC à l'histogramme cumulatif.
+
+        Parameters
+        ----------
+        dsc_values : séquence de floats
+        count_for_balance : si True, incrémente aussi total_balanced
+            (False pour la phase haute qualité initiale, dont les masques
+            ne doivent pas compter dans le critère d'arrêt N_TARGET_MASKS).
+        """
         arr     = np.asarray(dsc_values, dtype=np.float32)
         indices = np.clip(
             np.digitize(arr, self.bin_edges[1:-1]),
@@ -78,6 +88,8 @@ class HistogramTracker:
         for idx in indices:
             self.counts[idx] += 1
         self.total += len(arr)
+        if count_for_balance:
+            self.total_balanced += len(arr)
 
     def record_salve(
         self,
@@ -93,31 +105,46 @@ class HistogramTracker:
         Parameters
         ----------
         epoch      : numéro d'époque global
-        phase      : 'target' | 'high' | 'adaptive'
+        phase      : 'target' | 'high' | 'sequence'
         target_dsc : valeur cible utilisée durant cette phase
         n_new      : nombre de masques ajoutés lors de cette salve
         """
         n_filled = int((self.counts >= self.min_count_per_bin).sum())
         self.history.append({
-            'epoch':           epoch,
-            'phase':           phase,
-            'target_dsc':      round(float(target_dsc), 3),
-            'n_new':           n_new,
-            'counts_snapshot': self.counts.copy().tolist(),
-            'total':           int(self.total),
-            'n_filled':        n_filled,
-            'coverage':        round(n_filled / self.n_bins, 3),
+            'epoch':            epoch,
+            'phase':            phase,
+            'target_dsc':       round(float(target_dsc), 3),
+            'n_new':            n_new,
+            'counts_snapshot':  self.counts.copy().tolist(),
+            'total':            int(self.total),
+            'total_balanced':   int(self.total_balanced),
+            'n_filled':         n_filled,
+            'coverage':         round(n_filled / self.n_bins, 3),
         })
 
     # ── Critère d'arrêt ──────────────────────────────────────────────────────
 
     def is_balanced(self) -> bool:
-        if self.total < self.target_n_masks:
+        # Seuls les masques des phases d'équilibrage (target/sequence) comptent
+        if self.total_balanced < self.target_n_masks:
             return False
         n_filled = int((self.counts >= self.min_count_per_bin).sum())
         return (n_filled / self.n_bins) >= self.min_bin_coverage
 
     # ── Choix adaptatif du prochain target_dsc ───────────────────────────────
+
+    def target_bins_filled(self, target_dsc: float, n_neighbors: int = 1) -> bool:
+        """
+        Retourne True si le bin correspondant à target_dsc et ses n_neighbors
+        voisins immédiats sont tous remplis (counts >= min_count_per_bin).
+        """
+        center_idx = int(np.clip(
+            np.digitize([target_dsc], self.bin_edges[1:-1])[0],
+            0, self.n_bins - 1
+        ))
+        lo = max(0, center_idx - n_neighbors)
+        hi = min(self.n_bins, center_idx + n_neighbors + 1)
+        return bool(np.all(self.counts[lo:hi] >= self.min_count_per_bin))
 
     def next_target_dsc(self, exclude_bg_bins: bool = True) -> float:
         counts = self.counts.copy()
@@ -144,6 +171,7 @@ class HistogramTracker:
         coverage = n_filled / self.n_bins
         return (
             f"Total={self.total:,}  "
+            f"Équilibrage={self.total_balanced:,}/{self.target_n_masks:,}  "
             f"Bins remplis={n_filled}/{self.n_bins} ({100*coverage:.0f}%)  "
             f"Prochain target={self.next_target_dsc():.2f}"
         )
@@ -161,6 +189,7 @@ class HistogramTracker:
             'primary_class':     self.primary_class,
             'counts':            self.counts.tolist(),
             'total':             int(self.total),
+            'total_balanced':    int(self.total_balanced),
             'history':           self.history,
         }
         with open(path, 'w') as f:
@@ -178,9 +207,10 @@ class HistogramTracker:
             target_n_masks=state['target_n_masks'],
             primary_class=state['primary_class'],
         )
-        tracker.counts  = np.array(state['counts'], dtype=np.int64)
-        tracker.total   = state['total']
-        tracker.history = state.get('history', [])
+        tracker.counts          = np.array(state['counts'], dtype=np.int64)
+        tracker.total           = state['total']
+        tracker.total_balanced  = state.get('total_balanced', 0)
+        tracker.history         = state.get('history', [])
         return tracker
 
     # ── Visualisations ────────────────────────────────────────────────────────
