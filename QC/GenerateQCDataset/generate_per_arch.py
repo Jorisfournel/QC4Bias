@@ -293,7 +293,7 @@ def generate_for_arch(
     criterion_target = DiceLossTarget(
         target_dsc=cfg.TARGET_DSC_SEQUENCE[0],
         n_classes=cfg.N_CLASSES,
-    )
+    ).to(device)
     optimizer = optim.Adam(model.parameters(),
                            lr=cfg.LEARNING_RATE, weight_decay=cfg.WEIGHT_DECAY)
 
@@ -371,7 +371,7 @@ def generate_for_arch(
     print(f"\n[{model_id}] ══ PHASE 2 : WeightedBceDiceLoss ══")
     print(f"           {tracker.summary()}")
 
-    criterion_hq = WeightedBceDiceLoss(n_classes=cfg.N_CLASSES)
+    criterion_hq = WeightedBceDiceLoss(n_classes=cfg.N_CLASSES).to(device)
     optimizer_hq = optim.Adam(model.parameters(),
                               lr=cfg.LEARNING_RATE * 0.5,
                               weight_decay=cfg.WEIGHT_DECAY)
