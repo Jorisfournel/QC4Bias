@@ -33,6 +33,7 @@ setup(
         "tqdm>=4.46",
         "Pillow>=6.1",
         "plotly>=4.14",
+        "kaleido"
     ],
     extras_require={
         # TensorFlow + support GPU (CUDA via nvidia wheels)

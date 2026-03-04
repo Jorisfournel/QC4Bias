@@ -23,7 +23,10 @@
       "Bash(conda run:*)",
       "Bash(/home/jorfo/miniforge3/bin/conda run:*)",
       "Bash(python experiments/rerun_qc_mc1do_training1.py)",
-      "Bash(python3 experiments/rerun_qc_mc1do_training1.py)"
+      "Bash(python3 experiments/rerun_qc_mc1do_training1.py)",
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python experiments/rerun_qc_xp18_mc1do.py)",
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python -:*)",
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python experiments/visualize_errors_segformer_vs_densenet.py)"
     ],
     "additionalDirectories": [
       "/home/jorfo/Documents/Codage/Jupyter_Clean/QC4Bias/$dir"

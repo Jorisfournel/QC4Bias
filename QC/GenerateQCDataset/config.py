@@ -1,0 +1,130 @@
+"""
+Configuration centrale pour la génération de la base de données QC multi-architectures.
+
+Paramètres modifiables avant de lancer run_all.py.
+"""
+
+import os
+
+# ── Chemins ──────────────────────────────────────────────────────────────────
+
+# Racine du projet QC4Bias
+ROOT_QC4BIAS = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), '..', 'QC4Bias')
+)
+
+# Dataset d'entrée (dossier contenant les sous-dossiers ACDC/, M&M/, etc.)
+DATASET_ROOT = os.path.join(ROOT_QC4BIAS, 'Test_Dataset_Final')
+
+# Fichier de métadonnées du dataset
+DF_DATASET_PATH = os.path.join(DATASET_ROOT, 'df_dataset.csv')
+
+# Dossier de sortie pour les prédictions et dataframes
+OUTPUT_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), 'output')
+)
+
+# Ancien dataset QC à fusionner en option (laisser None pour ignorer)
+OLD_QC_DATASET_PATH = '/home/jorfo/Documents/Données/QC_Data_2024/datas/df_2D_ultbal.csv'
+
+# ── Filtres dataset ───────────────────────────────────────────────────────────
+
+# Restreindre à certains DS_Origin (None = tous)
+# Exemples : ['ACDC', 'M&M'] ou ['APHM']
+FILTER_DS_ORIGIN = None  # type: list[str] | None
+
+# Restreindre à certains groupes pathologiques (None = tous)
+# Exemples : ['Healthy', 'HCM']
+FILTER_PATHOLOGICAL_GROUP = None  # type: list[str] | None
+
+# ── Segmentation ──────────────────────────────────────────────────────────────
+
+# Classes : 0=BG, 1=Myo, 2=Tra, 3=Cav, 4=MP
+N_CLASSES = 5
+CLASS_NAMES = ['BG', 'Myo', 'Tra', 'Cav', 'MP']
+
+# Classes non-BG à tracker pour l'histogramme DSC (skip class 0)
+TRACKED_CLASSES = [1, 2, 3, 4]
+
+# Classe principale pour l'équilibrage de l'histogramme (Myo = la plus critique)
+PRIMARY_CLASS_FOR_BALANCE = 1  # dc_class1
+
+IMG_SIZE = 128
+BATCH_SIZE = 16
+
+# ── Architectures à générer ───────────────────────────────────────────────────
+# Format : (arch, encoder_name, encoder_weights)
+# Les architectures DINOv2/MedSAM sont exclues (setup spécifique requis).
+
+ARCHITECTURES_TO_RUN = [
+    # ── U-Net : familles d'encodeurs très différentes ────────────────────────
+    ("unet",          "resnet34",           "imagenet"),   # ResNet classique
+    ("unet",          "efficientnet-b4",    "imagenet"),   # EfficientNet (compound scaling)
+    ("unet",          "mobilenet_v2",       "imagenet"),   # Mobile, très léger
+    ("unet",          "densenet121",        "imagenet"),   # DenseNet (connexions denses)
+    ("unet",          "vgg16",              "imagenet"),   # VGG (convolutions simples)
+
+    # ── U-Net++ : encodeur différent de U-Net ────────────────────────────────
+    ("unetplusplus",  "efficientnet-b2",    "imagenet"),
+
+    # ── FPN : architecture multi-échelle ─────────────────────────────────────
+    ("fpn",           "resnet50",           "imagenet"),   # ResNet plus profond
+    ("fpn",           "resnext50_32x4d",    "imagenet"),   # ResNeXt (grouped conv)
+
+    # ── DeepLabV3+ : atrous convolutions ─────────────────────────────────────
+    ("deeplabv3plus", "xception65",         "imagenet"),   # Xception (depthwise separable)
+    ("deeplabv3plus", "efficientnet-b4",    "imagenet"),
+
+    # ── MAnet : attention multi-échelle ──────────────────────────────────────
+    ("manet",         "se_resnext50_32x4d", "imagenet"),   # Squeeze-Excitation ResNeXt
+
+    # ── PSPNet : pooling pyramidal ────────────────────────────────────────────
+    ("pspnet",        "resnet50",           "imagenet"),
+
+    # ── PAN + Linknet : encodeurs légers/différents ───────────────────────────
+    ("pan",           "efficientnet-b2",    "imagenet"),
+    ("linknet",       "resnext50_32x4d",    "imagenet"),
+
+    # ── Segformer : transformeurs avec encodeurs MiT variés ──────────────────
+    ("segformer",     "mit_b0",             "imagenet"),   # Très léger
+    ("segformer",     "mit_b2",             "imagenet"),   # Équilibré
+    ("segformer",     "mit_b4",             "imagenet"),   # Plus puissant
+]
+
+# ── Génération : hyperparamètres ──────────────────────────────────────────────
+
+# Nombre cible de masques (lignes dans le dataframe) par architecture
+N_TARGET_MASKS_PER_ARCH = 100_000
+
+LEARNING_RATE = 1e-3
+WEIGHT_DECAY  = 1e-5
+
+# Phase 1 : entraînement avec dice_loss_target (basse/moyenne qualité)
+# Epochs où l'on sample les prédictions à chaque époque (variance maximale)
+DENSE_SAMPLING_EPOCHS = 20  # échantillonnage dense sur les N premières époques
+
+# Séquence de targets DSC cyclés durant la Phase 1
+# On commence large pour couvrir tout l'histogramme
+TARGET_DSC_SEQUENCE = [0.3, 0.5, 0.7, 0.5, 0.4, 0.6, 0.8]
+
+# Nombre d'époques par target DSC dans la séquence
+EPOCHS_PER_TARGET = 30
+
+# Phase 2 : entraînement avec weighted_bce_dice_loss (haute qualité)
+N_EPOCHS_HIGH_QUALITY = 100
+SAMPLING_INTERVAL_HIGH = 10  # sauvegarder prédictions tous les N epochs
+
+# Nombre de phases "cibles adaptatives" supplémentaires si histogramme incomplet
+MAX_ADAPTIVE_PHASES = 3
+EPOCHS_PER_ADAPTIVE_PHASE = 40
+
+# ── Histogramme ───────────────────────────────────────────────────────────────
+
+N_BINS = 20                      # bins entre [0, 1]
+MIN_COUNT_PER_BIN = 2_000        # seuil de remplissage par bin
+MIN_BIN_COVERAGE = 0.80          # fraction minimale de bins remplis pour stopper
+
+# ── Device ────────────────────────────────────────────────────────────────────
+
+DEVICE = 'cuda'   # 'cuda' ou 'cpu'
+GPU_ID  = 0       # Si plusieurs GPU, lequel utiliser
