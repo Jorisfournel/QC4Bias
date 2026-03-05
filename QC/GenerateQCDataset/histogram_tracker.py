@@ -57,28 +57,72 @@ class HistogramTracker:
         self.primary_class      = primary_class
 
         # Histogramme cumulatif courant
-        self.counts          = np.zeros(n_bins, dtype=np.int64)
-        self.total           = 0   # tous les masques (toutes phases)
-        self.total_balanced  = 0   # masques des phases d'équilibrage (target/sequence)
-        self.bin_edges       = np.linspace(0.0, 1.0, n_bins + 1)
+        self.counts    = np.zeros(n_bins, dtype=np.int64)
+        self.total     = 0   # tous les masques sauvegardés
+        self.bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
+
+        # Suivi par image : pour chaque image_path, ensemble des bins déjà sauvegardés.
+        # Permet de construire un DF minimal (une entrée par (image, bin)).
+        self.image_bin_coverage: dict[str, set[int]] = {}
 
         # Historique : une entrée par salve enregistrée via record_salve()
-        # Chaque entrée : {'epoch', 'phase', 'target_dsc', 'counts_snapshot',
-        #                  'total', 'n_filled'}
         self.history: list[dict] = []
 
     # ── Mise à jour ──────────────────────────────────────────────────────────
 
-    def update(self, dsc_values: Sequence[float], count_for_balance: bool = True) -> None:
+    def dsc_to_bin(self, dsc: float) -> int:
+        """Convertit une valeur DSC en indice de bin."""
+        return int(np.clip(np.digitize([dsc], self.bin_edges[1:-1])[0], 0, self.n_bins - 1))
+
+    def check_and_register_image_bins(
+        self,
+        image_paths: Sequence[str],
+        dsc_values: Sequence[float],
+    ) -> list[bool]:
         """
-        Ajoute des valeurs DSC à l'histogramme cumulatif.
+        Pour chaque paire (image, DSC), vérifie si le bin correspondant est nouveau
+        pour cette image. Enregistre les nouvelles paires et retourne un masque booléen.
+
+        Returns
+        -------
+        is_new : list[bool]
+            True  → cette paire (image, bin) est nouvelle → doit alimenter le DF minimal.
+            False → déjà sauvegardée pour ce bin et cette image.
+        """
+        is_new = []
+        for img_path, dsc in zip(image_paths, dsc_values):
+            bin_idx = self.dsc_to_bin(dsc)
+            if img_path not in self.image_bin_coverage:
+                self.image_bin_coverage[img_path] = set()
+            if bin_idx not in self.image_bin_coverage[img_path]:
+                self.image_bin_coverage[img_path].add(bin_idx)
+                is_new.append(True)
+            else:
+                is_new.append(False)
+        return is_new
+
+    def per_image_stats(self) -> tuple[int, float, int]:
+        """
+        Retourne (min_bins_per_image, avg_bins_per_image, n_images_tracked).
+        min_bins_per_image = 0 si aucune image trackée.
+        """
+        if not self.image_bin_coverage:
+            return 0, 0.0, 0
+        counts = [len(b) for b in self.image_bin_coverage.values()]
+        return int(min(counts)), float(np.mean(counts)), len(counts)
+
+    def n_image_bin_pairs(self) -> int:
+        """Nombre total de paires (image, bin) enregistrées."""
+        return sum(len(b) for b in self.image_bin_coverage.values())
+
+    def update(self, dsc_values: Sequence[float]) -> None:
+        """
+        Ajoute des valeurs DSC à l'histogramme cumulatif global.
+        N'appeler qu'avec les valeurs effectivement sauvegardées.
 
         Parameters
         ----------
         dsc_values : séquence de floats
-        count_for_balance : si True, incrémente aussi total_balanced
-            (False pour la phase haute qualité initiale, dont les masques
-            ne doivent pas compter dans le critère d'arrêt N_TARGET_MASKS).
         """
         arr     = np.asarray(dsc_values, dtype=np.float32)
         indices = np.clip(
@@ -88,8 +132,6 @@ class HistogramTracker:
         for idx in indices:
             self.counts[idx] += 1
         self.total += len(arr)
-        if count_for_balance:
-            self.total_balanced += len(arr)
 
     def record_salve(
         self,
@@ -110,23 +152,69 @@ class HistogramTracker:
         n_new      : nombre de masques ajoutés lors de cette salve
         """
         n_filled = int((self.counts >= self.min_count_per_bin).sum())
+        min_bins, avg_bins, n_imgs = self.per_image_stats()
         self.history.append({
-            'epoch':            epoch,
-            'phase':            phase,
-            'target_dsc':       round(float(target_dsc), 3),
-            'n_new':            n_new,
-            'counts_snapshot':  self.counts.copy().tolist(),
-            'total':            int(self.total),
-            'total_balanced':   int(self.total_balanced),
-            'n_filled':         n_filled,
-            'coverage':         round(n_filled / self.n_bins, 3),
+            'epoch':              epoch,
+            'phase':              phase,
+            'target_dsc':         round(float(target_dsc), 3),
+            'n_new':              n_new,
+            'counts_snapshot':    self.counts.copy().tolist(),
+            'total':              int(self.total),
+            'balanced_count':     self.balanced_count(),
+            'entropy':            round(self.histogram_entropy(), 4),
+            'n_filled':           n_filled,
+            'coverage':           round(n_filled / self.n_bins, 3),
+            'n_image_bin_pairs':  self.n_image_bin_pairs(),
+            'min_bins_per_image': min_bins,
+            'avg_bins_per_image': round(avg_bins, 2),
+            'n_images_tracked':   n_imgs,
         })
 
     # ── Critère d'arrêt ──────────────────────────────────────────────────────
 
+    def balanced_count(self) -> int:
+        """
+        Taille du DF minimal équilibré par image.
+
+        Chaque image contribue 'min_bins_per_image' entrées (les bins qu'elle couvre,
+        limitée au minimum parmi toutes les images). Le DF résultant est équilibré
+        au sens où chaque image y est représentée de manière égale.
+
+        balanced_count = min_bins_per_image × n_images_trackées
+
+        Si aucune image n'est encore trackée, repli sur l'histogramme global plat.
+        """
+        if self.image_bin_coverage:
+            min_bins, _, n_imgs = self.per_image_stats()
+            return min_bins * n_imgs
+        # Repli : histogramme global plat
+        valid = self.counts[1:]
+        non_empty = valid[valid > 0]
+        if len(non_empty) == 0:
+            return 0
+        return int(non_empty.min()) * len(non_empty)
+
+    def histogram_entropy(self) -> float:
+        """
+        Entropie de Shannon normalisée de l'histogramme DSC (excluant bin BG).
+        Vaut 0 quand tous les masques sont dans un seul bin, 1 quand répartition uniforme.
+        """
+        counts = self.counts[1:].astype(float)   # exclure BG
+        total  = counts.sum()
+        if total == 0:
+            return 0.0
+        probs   = counts / total
+        probs   = probs[probs > 0]
+        raw     = -float(np.sum(probs * np.log(probs)))
+        max_ent = float(np.log(self.n_bins - 1))  # log(19) pour 20 bins
+        return raw / max_ent if max_ent > 0 else 0.0
+
     def is_balanced(self) -> bool:
-        # Seuls les masques des phases d'équilibrage (target/sequence) comptent
-        if self.total_balanced < self.target_n_masks:
+        """
+        Arrêt lorsque le DF équilibré (histogramme plat) atteint target_n_masks
+        ET qu'au moins min_bin_coverage fraction des bins sont remplis.
+        """
+        if self.balanced_count() < self.target_n_masks:
             return False
         n_filled = int((self.counts >= self.min_count_per_bin).sum())
         return (n_filled / self.n_bins) >= self.min_bin_coverage
@@ -147,31 +235,53 @@ class HistogramTracker:
         return bool(np.all(self.counts[lo:hi] >= self.min_count_per_bin))
 
     def next_target_dsc(self, exclude_bg_bins: bool = True) -> float:
-        counts = self.counts.copy()
+        """
+        Retourne le centre du bin non-rempli et non-BG ayant le moins de masques.
+        Les bins déjà remplis (counts >= min_count_per_bin) sont exclus de la sélection
+        pour éviter de cibler des zones déjà couvertes.
+        """
+        counts = self.counts.copy().astype(float)
         if exclude_bg_bins:
-            counts[0] = counts.max() + 1
+            counts[0] = np.inf
+        # Exclure les bins déjà remplis : ne pas les re-cibler
+        counts[counts >= self.min_count_per_bin] = np.inf
+        if np.all(np.isinf(counts)):
+            # Tous les bins non-BG sont remplis
+            return 0.5
         emptiest = int(np.argmin(counts))
         center   = float((self.bin_edges[emptiest] + self.bin_edges[emptiest + 1]) / 2.0)
         return float(np.clip(center, 0.05, 0.95))
 
     def suggest_target_sequence(self, n: int = 4) -> list[float]:
-        counts = self.counts.copy()
-        counts[0] = counts.max() + 1
-        emptiest_indices = np.argsort(counts)[:n]
+        counts = self.counts.copy().astype(float)
+        counts[0] = np.inf
+        counts[counts >= self.min_count_per_bin] = np.inf
+        finite_indices = np.where(np.isfinite(counts))[0]
+        if len(finite_indices) == 0:
+            return [0.5]
+        sorted_indices = finite_indices[np.argsort(counts[finite_indices])][:n]
         centers = [
             float((self.bin_edges[i] + self.bin_edges[i + 1]) / 2.0)
-            for i in emptiest_indices
+            for i in sorted_indices
         ]
         return [float(np.clip(c, 0.05, 0.95)) for c in centers]
 
     # ── Résumé texte ─────────────────────────────────────────────────────────
 
     def summary(self) -> str:
-        n_filled = int((self.counts >= self.min_count_per_bin).sum())
-        coverage = n_filled / self.n_bins
+        n_filled          = int((self.counts >= self.min_count_per_bin).sum())
+        coverage          = n_filled / self.n_bins
+        bal               = self.balanced_count()
+        entropy           = self.histogram_entropy()
+        min_b, avg_b, n_i = self.per_image_stats()
+        pairs             = self.n_image_bin_pairs()
+        max_pairs         = n_i * self.n_bins if n_i else 0
         return (
             f"Total={self.total:,}  "
-            f"Équilibrage={self.total_balanced:,}/{self.target_n_masks:,}  "
+            f"Équilibrage={bal:,}/{self.target_n_masks:,}  "
+            f"Entropie={entropy:.3f}  "
+            f"Paires(img,bin)={pairs:,}/{max_pairs:,}  "
+            f"MinBins/img={min_b}  "
             f"Bins remplis={n_filled}/{self.n_bins} ({100*coverage:.0f}%)  "
             f"Prochain target={self.next_target_dsc():.2f}"
         )
@@ -181,16 +291,18 @@ class HistogramTracker:
     def save(self, path: str) -> None:
         """Sauvegarde l'état complet (dont l'historique) dans un fichier JSON."""
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        # Sérialiser image_bin_coverage : sets → listes triées
+        ibc_serial = {k: sorted(v) for k, v in self.image_bin_coverage.items()}
         state = {
-            'n_bins':            self.n_bins,
-            'min_count_per_bin': self.min_count_per_bin,
-            'min_bin_coverage':  self.min_bin_coverage,
-            'target_n_masks':    self.target_n_masks,
-            'primary_class':     self.primary_class,
-            'counts':            self.counts.tolist(),
-            'total':             int(self.total),
-            'total_balanced':    int(self.total_balanced),
-            'history':           self.history,
+            'n_bins':               self.n_bins,
+            'min_count_per_bin':    self.min_count_per_bin,
+            'min_bin_coverage':     self.min_bin_coverage,
+            'target_n_masks':       self.target_n_masks,
+            'primary_class':        self.primary_class,
+            'counts':               self.counts.tolist(),
+            'total':                int(self.total),
+            'image_bin_coverage':   ibc_serial,
+            'history':              self.history,
         }
         with open(path, 'w') as f:
             json.dump(state, f, indent=2)
@@ -207,10 +319,14 @@ class HistogramTracker:
             target_n_masks=state['target_n_masks'],
             primary_class=state['primary_class'],
         )
-        tracker.counts          = np.array(state['counts'], dtype=np.int64)
-        tracker.total           = state['total']
-        tracker.total_balanced  = state.get('total_balanced', 0)
-        tracker.history         = state.get('history', [])
+        tracker.counts = np.array(state['counts'], dtype=np.int64)
+        tracker.total  = state['total']
+        tracker.history = state.get('history', [])
+        # Désérialiser image_bin_coverage : listes → sets
+        tracker.image_bin_coverage = {
+            k: set(v)
+            for k, v in state.get('image_bin_coverage', {}).items()
+        }
         return tracker
 
     # ── Visualisations ────────────────────────────────────────────────────────
@@ -269,10 +385,12 @@ class HistogramTracker:
             dtype=np.float64
         ).T  # shape (n_bins, n_salves)
 
-        totals    = [e['total']      for e in self.history]
-        n_filled  = [e['n_filled']   for e in self.history]
-        phases    = [e['phase']      for e in self.history]
-        targets   = [e['target_dsc'] for e in self.history]
+        balanced  = [e.get('balanced_count', e.get('total', 0)) for e in self.history]
+        entropies = [e.get('entropy', 0.0)                     for e in self.history]
+        min_bins  = [e.get('min_bins_per_image', 0)            for e in self.history]
+        n_filled  = [e['n_filled']                             for e in self.history]
+        phases    = [e['phase']                                for e in self.history]
+        targets   = [e['target_dsc']                           for e in self.history]
 
         # Couleurs par phase
         phase_colors = {'target': '#4e90d6', 'high': '#27ae60', 'adaptive': '#e67e22'}
@@ -325,16 +443,29 @@ class HistogramTracker:
         ax2.set_title('Distribution courante  (vert = rempli)')
         ax2.legend(fontsize=8)
 
-        # ── Panneau 3 : Total masques vs salve ────────────────────────────
+        # ── Panneau 3 : Équilibrage par image & Entropie ──────────────────
         ax3 = fig.add_subplot(gs[1, 0])
-        ax3.plot(range(n_salves), totals, color='#3498db', linewidth=2)
+        ax3.plot(range(n_salves), balanced, color='#3498db', linewidth=2,
+                 label='DF équilibré')
         ax3.axhline(y=self.target_n_masks, color='red',
                     linestyle=':', linewidth=1.5,
                     label=f'cible = {self.target_n_masks:,}')
+        # Entropie normalisée sur axe secondaire gauche
+        ax3b = ax3.twinx()
+        ax3b.plot(range(n_salves), entropies, color='#e67e22',
+                  linewidth=1.5, linestyle='--', alpha=0.8, label='Entropie')
+        ax3b.plot(range(n_salves),
+                  [b / self.n_bins for b in min_bins],
+                  color='#9b59b6', linewidth=1.5, linestyle=':', alpha=0.8,
+                  label='MinBins/img / N')
+        ax3b.set_ylabel('Entropie / MinBins normalisé', fontsize=8)
+        ax3b.set_ylim(0, 1.05)
+        ax3b.tick_params(axis='y', labelsize=7)
+        ax3b.legend(fontsize=7, loc='lower right')
         ax3.set_xlabel('Salve n°')
-        ax3.set_ylabel('Total masques')
-        ax3.set_title('Évolution : total masques générés')
-        ax3.legend(fontsize=8)
+        ax3.set_ylabel('DF équilibré (masques)')
+        ax3.set_title('Équilibrage par image & Entropie')
+        ax3.legend(fontsize=8, loc='upper left')
         ax3.yaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: f'{int(x):,}'))
 
         # Colorier le fond par phase

@@ -57,6 +57,11 @@ BATCH_SIZE = 16
 # Les architectures DINOv2/MedSAM sont exclues (setup spécifique requis).
 
 ARCHITECTURES_TO_RUN = [
+        # ── Segformer : transformeurs avec encodeurs MiT variés ──────────────────
+    ("segformer",     "mit_b0",             "imagenet"),   # Très léger
+    ("segformer",     "mit_b2",             "imagenet"),   # Équilibré
+    ("segformer",     "mit_b4",             "imagenet"),   # Plus puissant
+
     # ── U-Net : familles d'encodeurs très différentes ────────────────────────
     ("unet",          "resnet34",           "imagenet"),   # ResNet classique
     ("unet",          "efficientnet-b4",    "imagenet"),   # EfficientNet (compound scaling)
@@ -73,22 +78,19 @@ ARCHITECTURES_TO_RUN = [
 
     # ── DeepLabV3+ : atrous convolutions ─────────────────────────────────────
     ("deeplabv3plus", "xception65",         "imagenet"),   # Xception (depthwise separable)
-    ("deeplabv3plus", "efficientnet-b4",    "imagenet"),
+    # ("deeplabv3plus", "efficientnet-b4",    "imagenet"),
 
-    # ── MAnet : attention multi-échelle ──────────────────────────────────────
-    ("manet",         "se_resnext50_32x4d", "imagenet"),   # Squeeze-Excitation ResNeXt
+    # # ── MAnet : attention multi-échelle ──────────────────────────────────────
+    # ("manet",         "se_resnext50_32x4d", "imagenet"),   # Squeeze-Excitation ResNeXt
 
-    # ── PSPNet : pooling pyramidal ────────────────────────────────────────────
-    ("pspnet",        "resnet50",           "imagenet"),
+    # # ── PSPNet : pooling pyramidal ────────────────────────────────────────────
+    # ("pspnet",        "resnet50",           "imagenet"),
 
-    # ── PAN + Linknet : encodeurs légers/différents ───────────────────────────
-    ("pan",           "efficientnet-b2",    "imagenet"),
-    ("linknet",       "resnext50_32x4d",    "imagenet"),
+    # # ── PAN + Linknet : encodeurs légers/différents ───────────────────────────
+    # ("pan",           "efficientnet-b2",    "imagenet"),
+    # ("linknet",       "resnext50_32x4d",    "imagenet"),
 
-    # ── Segformer : transformeurs avec encodeurs MiT variés ──────────────────
-    ("segformer",     "mit_b0",             "imagenet"),   # Très léger
-    ("segformer",     "mit_b2",             "imagenet"),   # Équilibré
-    ("segformer",     "mit_b4",             "imagenet"),   # Plus puissant
+
 ]
 
 # ── Génération : hyperparamètres ──────────────────────────────────────────────
@@ -113,13 +115,45 @@ EPOCHS_PER_TARGET = 30
 # Désactivé par défaut : Phase 1 (hq depuis init) + Phase 2 (adaptatif) suffisent généralement
 USE_TARGET_SEQUENCE = False
 
+# Phase 1 : division train / inférence pour simuler des erreurs réalistes
+# ──────────────────────────────────────────────────────────────────────────────
+# Principe : le modèle est entraîné sur un sous-ensemble (groupe A) et effectue
+# l'inférence sur l'autre (groupe B, non vu). Les erreurs sont ainsi réalistes
+# car elles surviennent sur des données inconnues (scanner / pathologie différents).
+# Puis les rôles s'inversent (Phase 1B : entraînement sur B, inférence sur A).
+# Phase 2 (affinage par target) utilise toujours TOUT le dataset.
+#
+# Exemples d'utilisation :
+#   PHASE1_SPLIT_KEY      = 'Pathological_Group'
+#   PHASE1A_TRAIN_VALUES  = ['Healthy']   # Phase 1A : entraîner sur les sains seulement
+#   PHASE1_SPLIT_KEY      = 'DS_Origin'
+#   PHASE1A_TRAIN_VALUES  = ['ACDC']      # Phase 1A : entraîner sur ACDC seulement
+
+# Clé de métadonnées sur laquelle effectuer le split (None = pas de split)
+PHASE1_SPLIT_KEY      = 'Pathological_Group'   # 'Pathological_Group' | 'DS_Origin' | None
+
+# Valeurs du groupe A (entraînement Phase 1A). Tout le reste va en groupe B.
+PHASE1A_TRAIN_VALUES  = ['Healthy']   # ex. ['Healthy'] | ['ACDC', 'M&M'] | None
+
+# Nombre d'epochs d'entraînement pour chaque sous-phase (1A et 1B).
+# Si None, utilise N_EPOCHS_HIGH_QUALITY.
+PHASE1_EPOCHS_PER_SUBPHASE = None  # ex. 50
+
 # Phase 2 : entraînement avec weighted_bce_dice_loss (haute qualité)
 N_EPOCHS_HIGH_QUALITY = 100
 SAMPLING_INTERVAL_HIGH = 10  # sauvegarder prédictions tous les N epochs
 
 # Nombre de phases "cibles adaptatives" supplémentaires si histogramme incomplet
+# (conservé pour référence, mais la boucle Phase 2 est désormais while not is_balanced())
 MAX_ADAPTIVE_PHASES = 3
 EPOCHS_PER_ADAPTIVE_PHASE = 40
+
+# ── DF minimal : suivi par image ───────────────────────────────────────────────
+
+# Si True : ne sauvegarde un masque (PNG + ligne DF) que si sa bin DSC est nouvelle
+# pour cette image. Évite d'accumuler des doublons (image, bin) et remplit df_minimal
+# plus efficacement. Désactivé par défaut pour compatibilité.
+ONLY_NEW_BINS = True
 
 # ── Histogramme ───────────────────────────────────────────────────────────────
 
