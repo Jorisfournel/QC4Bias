@@ -242,7 +242,7 @@ class HistogramTracker:
         """
         counts = self.counts.copy().astype(float)
         if exclude_bg_bins:
-            counts[0] = np.inf
+            counts[-1] = np.inf
         # Exclure les bins déjà remplis : ne pas les re-cibler
         counts[counts >= self.min_count_per_bin] = np.inf
         if np.all(np.isinf(counts)):

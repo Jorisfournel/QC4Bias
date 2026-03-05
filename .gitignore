@@ -15,6 +15,9 @@ weights/
 Test_Dataset_Final/
 checkpoints/
 saved_models/
+Papiers/
+scripts/
+Synthseg*/
 __pycache__/
 *.pyc
 

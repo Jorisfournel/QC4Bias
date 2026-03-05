@@ -26,7 +26,13 @@
       "Bash(python3 experiments/rerun_qc_mc1do_training1.py)",
       "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python experiments/rerun_qc_xp18_mc1do.py)",
       "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python -:*)",
-      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python experiments/visualize_errors_segformer_vs_densenet.py)"
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python experiments/visualize_errors_segformer_vs_densenet.py)",
+      "Bash(python3 -c \":*)",
+      "Bash(python -c \"import numpy; print\\(numpy.__version__\\)\")",
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python -c \"import skimage; print\\(''skimage:'', skimage.__version__\\)\")",
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python -c \"import matplotlib; print\\(''matplotlib:'', matplotlib.__version__\\)\")",
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python -c \"import scipy; print\\(''scipy:'', scipy.__version__\\)\")",
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python scripts/generate_synth_masks_v1.py)"
     ],
     "additionalDirectories": [
       "/home/jorfo/Documents/Codage/Jupyter_Clean/QC4Bias/$dir"
