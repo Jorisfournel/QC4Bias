@@ -211,11 +211,9 @@ class HistogramTracker:
 
     def is_balanced(self) -> bool:
         """
-        Arrêt lorsque le DF équilibré (histogramme plat) atteint target_n_masks
-        ET qu'au moins min_bin_coverage fraction des bins sont remplis.
+        Arrêt lorsqu'au moins min_bin_coverage fraction des bins sont remplis
+        (critère simple et stable basé sur le pourcentage de couverture).
         """
-        if self.balanced_count() < self.target_n_masks:
-            return False
         n_filled = int((self.counts >= self.min_count_per_bin).sum())
         return (n_filled / self.n_bins) >= self.min_bin_coverage
 
