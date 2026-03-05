@@ -192,15 +192,15 @@ def plot_global_progress(output_dir: str, archs_to_run: list[tuple]) -> None:
         cmap='YlOrRd', interpolation='nearest',
         vmin=0, vmax=vmax,
     )
-    # Ligne verticale au seuil min_count (normalisée sur l'axe couleur → pas applicable,
-    # mais on peut marquer les bins remplis en ajoutant un contour)
-    filled_mask = (heatmap >= min_count).astype(float)
-    ax1.contour(
-        filled_mask,
-        levels=[0.5],
-        colors='green', linewidths=0.6,
-        extent=[0, 1, n_archs, 0],
-    )
+    # Contour des bins remplis (seulement si au moins 2 architectures)
+    if n_archs >= 2:
+        filled_mask = (heatmap >= min_count).astype(float)
+        ax1.contour(
+            filled_mask,
+            levels=[0.5],
+            colors='green', linewidths=0.6,
+            extent=[0, 1, n_archs, 0],
+        )
     ax1.set_xlabel('DSC (classe primaire)')
     ax1.set_ylabel('Architecture')
     ax1.set_yticks(np.arange(n_archs) + 0.5)
