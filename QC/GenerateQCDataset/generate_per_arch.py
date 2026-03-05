@@ -373,6 +373,7 @@ def generate_for_arch(
     records: list[dict],
     output_dir: str,
     cfg,                  # objet config (le module config.py importé)
+    skip_phase1: bool = False,
 ) -> pd.DataFrame:
     """
     Génère des masques de qualité variable pour une architecture.
@@ -387,6 +388,9 @@ def generate_for_arch(
         Dossier racine de sortie.
     cfg : module
         Module config.py importé.
+    skip_phase1 : bool
+        Si True, saute la Phase 1 et reprend à partir de Phase 2.
+        Utilisé avec --resume pour continuer une génération interrompue à Phase 2.
 
     Returns
     -------
@@ -447,104 +451,105 @@ def generate_for_arch(
     split_values = getattr(cfg, 'PHASE1A_TRAIN_VALUES', None)
     records_A, records_B = _split_records(records, split_key, split_values)
 
+    global_epoch = 0
+
     # ═══════════════════════════════════════════════════════════════════════
     # PHASE 1 : WeightedBceDiceLoss depuis initialisation aléatoire
     #   • Sans split : train et inférence sur tout le dataset (comportement original).
     #   • Avec split : deux sous-phases avec train/inférence inversés pour générer
     #     des erreurs réalistes (le modèle n'a pas vu le groupe d'inférence).
     # ═══════════════════════════════════════════════════════════════════════
-    print(f"\n[{model_id}] ══ PHASE 1 : Haute qualité depuis init aléatoire ══")
-    print(f"           {tracker.summary()}")
+    if not skip_phase1:
+        print(f"\n[{model_id}] ══ PHASE 1 : Haute qualité depuis init aléatoire ══")
+        print(f"           {tracker.summary()}")
 
-    global_epoch = 0
-
-    if records_B:
-        # ── Mode split : Phase 1A puis 1B ─────────────────────────────────
-        for sub_label, train_recs, infer_recs in [
-            ('A', records_A, records_B),
-            ('B', records_B, records_A),
-        ]:
-            if tracker.is_balanced():
-                break
-            df_arch, df_minimal, global_epoch = _run_phase1_subphase(
-                sub_label=sub_label,
-                train_records=train_recs,
-                infer_records=infer_recs,
-                arch=arch,
-                encoder_name=encoder_name,
-                encoder_weights=encoder_weights,
-                device=device,
-                pred_root=pred_root,
-                df_path=df_path,
-                df_minimal_path=df_minimal_path,
-                hist_path=hist_path,
-                fig_dir=fig_dir,
-                model_id=model_id,
-                tracker=tracker,
-                df_arch=df_arch,
-                df_minimal=df_minimal,
-                cfg=cfg,
-                global_epoch=global_epoch,
-                only_new_bins=only_new_bins,
-            )
-
-    else:
-        # ── Mode standard : train ET inférence sur tout le dataset ────────
-        model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
-        model = model.to(device)
-
-        total_steps = max(1, int(np.ceil(len(records) / cfg.BATCH_SIZE)))
-        dense_steps = max(1, int(0.1 * total_steps))
-
-        criterion_hq = WeightedBceDiceLoss(n_classes=cfg.N_CLASSES).to(device)
-        optimizer    = optim.Adam(model.parameters(),
-                                  lr=cfg.LEARNING_RATE, weight_decay=cfg.WEIGHT_DECAY)
-
-        for local_epoch in range(cfg.N_EPOCHS_HIGH_QUALITY):
-            is_dense = local_epoch < cfg.DENSE_SAMPLING_EPOCHS
-            n_steps  = dense_steps if is_dense else None
-
-            loss     = _train_one_epoch(model, train_loader, criterion_hq,
-                                        optimizer, device, n_steps=n_steps)
-            interval = N_DENSE_INTERVAL if is_dense else N_HIGH_INTERVAL
-
-            if local_epoch % interval == 0:
-                salve_name = f"epoch{global_epoch:04d}_hq"
-                salve_dir  = os.path.join(pred_root, salve_name)
-
-                df_arch, df_minimal = _save_salve_and_update_df(
-                    model, records, device, salve_dir,
-                    arch, encoder_name, global_epoch, 1.0,
-                    phase='high',
-                    n_classes=cfg.N_CLASSES,
+        if records_B:
+            # ── Mode split : Phase 1A puis 1B ─────────────────────────────────
+            for sub_label, train_recs, infer_recs in [
+                ('A', records_A, records_B),
+                ('B', records_B, records_A),
+            ]:
+                if tracker.is_balanced():
+                    break
+                df_arch, df_minimal, global_epoch = _run_phase1_subphase(
+                    sub_label=sub_label,
+                    train_records=train_recs,
+                    infer_records=infer_recs,
+                    arch=arch,
+                    encoder_name=encoder_name,
+                    encoder_weights=encoder_weights,
+                    device=device,
+                    pred_root=pred_root,
+                    df_path=df_path,
+                    df_minimal_path=df_minimal_path,
+                    hist_path=hist_path,
+                    fig_dir=fig_dir,
+                    model_id=model_id,
                     tracker=tracker,
                     df_arch=df_arch,
                     df_minimal=df_minimal,
-                    primary_class=cfg.PRIMARY_CLASS_FOR_BALANCE,
-                    batch_size=cfg.BATCH_SIZE * 2,
+                    cfg=cfg,
+                    global_epoch=global_epoch,
                     only_new_bins=only_new_bins,
                 )
 
-                df_arch.to_csv(df_path, index=False)
-                df_minimal.to_csv(df_minimal_path, index=False)
-                tracker.save(hist_path)
-                fig_path = os.path.join(fig_dir, f'hist_epoch{global_epoch:04d}_hq.png')
-                tracker.plot_history(fig_path,
-                                     title=f'{model_id} – epoch {global_epoch} [hq]')
+        else:
+            # ── Mode standard : train ET inférence sur tout le dataset ────────
+            model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
+            model = model.to(device)
 
-                print(f"  epoch {global_epoch:4d}  loss={loss:.4f}  {tracker.summary()}")
-                print(f"           DF  → {df_path}  ({len(df_arch):,} lignes)"
-                      f"  Minimal={len(df_minimal):,}")
+            total_steps = max(1, int(np.ceil(len(records) / cfg.BATCH_SIZE)))
+            dense_steps = max(1, int(0.1 * total_steps))
 
-                if tracker.is_balanced():
-                    print(f"[{model_id}] Histogramme équilibré → arrêt Phase 1.")
-                    break
+            criterion_hq = WeightedBceDiceLoss(n_classes=cfg.N_CLASSES).to(device)
+            optimizer    = optim.Adam(model.parameters(),
+                                      lr=cfg.LEARNING_RATE, weight_decay=cfg.WEIGHT_DECAY)
 
-            global_epoch += 1
+            for local_epoch in range(cfg.N_EPOCHS_HIGH_QUALITY):
+                is_dense = local_epoch < cfg.DENSE_SAMPLING_EPOCHS
+                n_steps  = dense_steps if is_dense else None
 
-        del model
-        if cfg.DEVICE == 'cuda':
-            torch.cuda.empty_cache()
+                loss     = _train_one_epoch(model, train_loader, criterion_hq,
+                                            optimizer, device, n_steps=n_steps)
+                interval = N_DENSE_INTERVAL if is_dense else N_HIGH_INTERVAL
+
+                if local_epoch % interval == 0:
+                    salve_name = f"epoch{global_epoch:04d}_hq"
+                    salve_dir  = os.path.join(pred_root, salve_name)
+
+                    df_arch, df_minimal = _save_salve_and_update_df(
+                        model, records, device, salve_dir,
+                        arch, encoder_name, global_epoch, 1.0,
+                        phase='high',
+                        n_classes=cfg.N_CLASSES,
+                        tracker=tracker,
+                        df_arch=df_arch,
+                        df_minimal=df_minimal,
+                        primary_class=cfg.PRIMARY_CLASS_FOR_BALANCE,
+                        batch_size=cfg.BATCH_SIZE * 2,
+                        only_new_bins=only_new_bins,
+                    )
+
+                    df_arch.to_csv(df_path, index=False)
+                    df_minimal.to_csv(df_minimal_path, index=False)
+                    tracker.save(hist_path)
+                    fig_path = os.path.join(fig_dir, f'hist_epoch{global_epoch:04d}_hq.png')
+                    tracker.plot_history(fig_path,
+                                         title=f'{model_id} – epoch {global_epoch} [hq]')
+
+                    print(f"  epoch {global_epoch:4d}  loss={loss:.4f}  {tracker.summary()}")
+                    print(f"           DF  → {df_path}  ({len(df_arch):,} lignes)"
+                          f"  Minimal={len(df_minimal):,}")
+
+                    if tracker.is_balanced():
+                        print(f"[{model_id}] Histogramme équilibré → arrêt Phase 1.")
+                        break
+
+                global_epoch += 1
+
+            del model
+            if cfg.DEVICE == 'cuda':
+                torch.cuda.empty_cache()
 
     # ═══════════════════════════════════════════════════════════════════════
     # PHASE 2 : Targets adaptatifs depuis un réseau neuf

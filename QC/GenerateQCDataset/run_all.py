@@ -118,6 +118,24 @@ def is_already_done(arch: str, encoder: str, output_dir: str) -> bool:
     return tracker.is_balanced()
 
 
+def should_skip_phase1(arch: str, encoder: str, output_dir: str) -> bool:
+    """
+    Retourne True si au moins une salve de Phase 2 a été générée.
+    Utilisé avec --resume pour reprendre directement à Phase 2.
+    """
+    model_id  = f"{arch}_{encoder}"
+    hist_path = os.path.join(output_dir, 'histograms', f'hist_{model_id}.json')
+
+    if not os.path.exists(hist_path):
+        return False
+
+    from histogram_tracker import HistogramTracker
+    tracker = HistogramTracker.load(hist_path)
+
+    # Vérifier si au least une salve de Phase 2 (phase='target') existe
+    return any(entry['phase'] == 'target' for entry in tracker.history)
+
+
 # ── Visualisation globale de la progression ───────────────────────────────────
 
 def plot_global_progress(output_dir: str, archs_to_run: list[tuple]) -> None:
@@ -246,6 +264,8 @@ def main():
         status = ''
         if args.resume and is_already_done(arch, encoder, output_dir):
             status = ' [DÉJÀ FAIT – ignoré]'
+        elif args.resume and should_skip_phase1(arch, encoder, output_dir):
+            status = ' [Reprise Phase 2]'
         print(f"  • {arch} / {encoder} / {weights}{status}")
     print()
 
@@ -269,6 +289,10 @@ def main():
         print(f"{'═'*70}\n")
 
         try:
+            skip_phase1 = args.resume and should_skip_phase1(arch, encoder, output_dir)
+            if skip_phase1:
+                print(f"[run_all] ► Reprise à partir de Phase 2 (Phase 1 déjà complétée)")
+
             df_arch = generate_for_arch(
                 arch=arch,
                 encoder_name=encoder,
@@ -276,6 +300,7 @@ def main():
                 records=records,
                 output_dir=output_dir,
                 cfg=cfg,
+                skip_phase1=skip_phase1,
             )
             all_dfs.append(df_arch)
             plot_global_progress(output_dir, archs_to_run)
