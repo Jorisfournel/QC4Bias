@@ -16,9 +16,11 @@ import numpy as np
 import cv2
 
 os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'
-os.environ['CUDA_VISIBLE_DEVICES']  = '-1'   # CPU uniquement pour le test
+#os.environ['CUDA_VISIBLE_DEVICES']  = '-1'   # CPU uniquement pour le test
 
-sys.path.insert(0, os.path.dirname(__file__))
+# Add parent (root) directory to path
+_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _root)
 
 PASS = "\033[92m✓\033[0m"
 FAIL = "\033[91m✗\033[0m"

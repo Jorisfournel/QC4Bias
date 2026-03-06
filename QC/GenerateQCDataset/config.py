@@ -39,14 +39,15 @@ FILTER_PATHOLOGICAL_GROUP = None  # type: list[str] | None
 
 # ── Segmentation ──────────────────────────────────────────────────────────────
 
-# Classes : 0=BG, 1=Myo, 2=Tra, 3=Cav, 4=MP
-N_CLASSES = 5
-CLASS_NAMES = ['BG', 'Myo', 'Tra', 'Cav', 'MP']
+# Classes uniformes (3 pour tous les datasets) :
+# 0=BG, 1=LVM (Myocardium), 2=LVC+ (Cavity, assemblé depuis labels 2/3/4 en APHM)
+N_CLASSES = 3
+CLASS_NAMES = ['BG', 'LVM', 'LVC+']
 
 # Classes non-BG à tracker pour l'histogramme DSC (skip class 0)
-TRACKED_CLASSES = [1, 2, 3, 4]
+TRACKED_CLASSES = [1, 2]
 
-# Classe principale pour l'équilibrage de l'histogramme (Myo = la plus critique)
+# Classe principale pour l'équilibrage de l'histogramme (LVM = la plus critique)
 PRIMARY_CLASS_FOR_BALANCE = 1  # dc_class1
 
 IMG_SIZE = 128

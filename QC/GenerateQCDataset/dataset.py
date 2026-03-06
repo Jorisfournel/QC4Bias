@@ -22,6 +22,28 @@ import torch
 from torch.utils.data import Dataset, DataLoader
 
 
+# ── Mapping des classes pour uniformité entre datasets ──────────────────────────
+
+def _map_classes_for_dataset(mask: np.ndarray, ds_origin: str) -> np.ndarray:
+    """
+    APHM : mappe labels 2,3,4 → 2 (LVC+) pour avoir 3 classes uniformes
+    ACDC, M&M : pas de changement (déjà 3 classes : 0=BG, 1=LVM, 2=LVC)
+
+    Parameters
+    ----------
+    mask : (H, W) uint8 avec labels [0..n_classes-1]
+    ds_origin : str, 'APHM' | 'ACDC' | 'M&M' | ...
+
+    Returns
+    -------
+    mask transformé
+    """
+    if ds_origin == 'APHM':
+        # APHM : labels 2,3,4 → 2 (LVC+)
+        mask = np.where(mask > 1, 2, mask)
+    return mask
+
+
 # ── Augmentation (numpy/cv2, identique à l'original TF) ──────────────────────
 
 def _augment(image: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -195,6 +217,8 @@ class SegDataset(Dataset):
             raise FileNotFoundError(f"Masque GT introuvable : {rec['gt_path']}")
         # Clipper au nombre de classes
         mask = np.clip(mask, 0, self.n_classes - 1)
+        # Mapper les classes APHM (2,3,4 → 2) pour uniformité
+        mask = _map_classes_for_dataset(mask, rec.get('DS_Origin', 'ACDC'))
 
         # Augmentation
         if self.augment:

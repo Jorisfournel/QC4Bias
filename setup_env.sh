@@ -23,11 +23,13 @@ PYTHON_VERSION="3.10"
 CUDA_TAG="cu118"   # wheel index PyTorch (CUDA 11.8)
 
 MODE="all"
+WITH_NNUNET=0
 for arg in "$@"; do
     case $arg in
-        --pytorch-only) MODE="pytorch" ;;
-        --tf-only)      MODE="tf"      ;;
-        --all)          MODE="all"     ;;
+        --pytorch-only) MODE="pytorch"  ;;
+        --tf-only)      MODE="tf"       ;;
+        --all)          MODE="all"      ;;
+        --with-nnunet)  WITH_NNUNET=1   ;;
     esac
 done
 
@@ -66,7 +68,7 @@ source "$CONDA_BASE/etc/profile.d/conda.sh"
 echo ""
 echo "══════════════════════════════════════════════════════════════"
 echo "  Installation de l'environnement QC4Bias"
-echo "  Mode : $MODE  |  Env : $ENV_NAME  |  Python $PYTHON_VERSION"
+echo "  Mode : $MODE  |  Env : $ENV_NAME  |  Python $PYTHON_VERSION  |  nnU-Net: $([[ $WITH_NNUNET -eq 1 ]] && echo oui || echo non)"
 echo "  conda : $CONDA_EXE"
 echo "══════════════════════════════════════════════════════════════"
 echo ""
@@ -120,8 +122,18 @@ fi
 echo "    qc4bias installé en mode éditable."
 echo ""
 
-# ── 5. Vérification rapide ────────────────────────────────────────────────────
-echo "[5/5] Vérification ..."
+# ── 5. nnU-Net v2 (optionnel) ────────────────────────────────────────────────
+if [[ "$WITH_NNUNET" -eq 1 ]]; then
+    echo "[5/6] Installation de nnU-Net v2 ..."
+    conda run -n "$ENV_NAME" pip install -e "${SCRIPT_DIR}[nnunet]"
+    echo "    nnunetv2 installé."
+else
+    echo "[5/6] nnU-Net v2 ignoré (relancer avec --with-nnunet pour l'ajouter)."
+fi
+echo ""
+
+# ── 6. Vérification rapide ────────────────────────────────────────────────────
+echo "[6/6] Vérification ..."
 
 if [[ "$MODE" == "all" || "$MODE" == "pytorch" ]]; then
     conda run -n "$ENV_NAME" python -c "
@@ -145,6 +157,11 @@ print(f'  GPU(s) TF  : {[g.name for g in gpus]}')
 fi
 
 conda run -n "$ENV_NAME" python -c "import qc4bias; print('  qc4bias    : OK')"
+conda run -n "$ENV_NAME" python -c "import nibabel; print(f'  nibabel    : {nibabel.__version__}')"
+conda run -n "$ENV_NAME" python -c "import SimpleITK; print(f'  SimpleITK  : {SimpleITK.Version()}')"
+if [[ "$WITH_NNUNET" -eq 1 ]]; then
+    conda run -n "$ENV_NAME" python -c "import nnunetv2; print(f'  nnunetv2   : OK')"
+fi
 
 echo ""
 echo "══════════════════════════════════════════════════════════════"
@@ -164,6 +181,9 @@ if [[ "$MODE" == "all" || "$MODE" == "pytorch" ]]; then
     echo "    python train_qc.py"
     echo ""
 fi
+echo "  Optionnel — nnU-Net v2 (pour get_nnunet_plan.py) :"
+echo "    bash setup_env.sh --with-nnunet"
+echo ""
 echo "  Optionnel — poids MedSAM :"
 echo "    mkdir -p $SCRIPT_DIR/Weights"
 echo "    wget -O $SCRIPT_DIR/Weights/medsam_vit_b.pth \\"

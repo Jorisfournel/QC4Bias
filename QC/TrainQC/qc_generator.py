@@ -441,10 +441,17 @@ class QCGenerator(tf.keras.utils.Sequence):
                 )
 
             # ── SynthGMM : remplace l'IRM par une image synthétique ───────
-            # S'applique sur le masque prédit (mask) avec probabilité p.
-            # Mutuellement exclusif avec l'augmentation d'intensité classique.
+            # Utilise le masque GT+Otsu (16 régions) si disponible via
+            # gt_otsu_path, sinon repli sur le masque de prédiction.
             if self._synth_gmm is not None and random.random() < self._p_synth_gmm:
-                img = self._synth_gmm(mask)
+                gt_otsu_path = row.get('gt_otsu_path', None)
+                if gt_otsu_path and os.path.exists(str(gt_otsu_path)):
+                    gmm_mask = cv2.imread(str(gt_otsu_path), cv2.IMREAD_GRAYSCALE)
+                    if gmm_mask is None:
+                        gmm_mask = mask
+                else:
+                    gmm_mask = mask
+                img = self._synth_gmm(gmm_mask)
             elif self.augment:
                 img = apply_intensity_augmentation(img)
 

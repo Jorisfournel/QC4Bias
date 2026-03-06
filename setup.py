@@ -33,7 +33,9 @@ setup(
         "tqdm>=4.46",
         "Pillow>=6.1",
         "plotly>=4.14",
-        "kaleido"
+        "kaleido",
+        "nibabel>=3.1",
+        "SimpleITK>=2.0",
     ],
     extras_require={
         # TensorFlow + support GPU (CUDA via nvidia wheels)
@@ -70,6 +72,11 @@ setup(
             "segmentation-models-pytorch>=0.5",
             "timm>=0.9",
             "segment-anything",
+        ],
+        # nnU-Net v2 : planification d'architecture et preprocessing
+        # Requiert torch (installer via le extra "pytorch" en premier)
+        "nnunet": [
+            "nnunetv2",
         ],
         "dev": [
             "pytest",
