@@ -107,6 +107,21 @@ pytorch_parameters = {
     #"weight_decay": 1e-5
     }
 
+# ── SynthGMM augmentation ──
+# Remplace l'IRM en entrée du modèle de segmentation par une image synthétique
+# générée depuis le GT label (SynthSeg-style). Active la robustesse au contraste.
+#   enabled  — True pour activer
+#   p        — probabilité par sample (ex. 0.5 = 50% du temps)
+#   mu_range / sigma_range — plages GMM normalisées [0,1]
+#   apply_bias — champ de biais multiplicatif lisse
+synth_gmm_parameters = {
+    "enabled":     False,
+    "p":           0.5,
+    "mu_range":    (0.0, 1.0),
+    "sigma_range": (0.0, 35.0 / 255.0),
+    "apply_bias":  True,
+}
+
 # ── Monitoring parameters ──
 monitoring_parameters = {
     "monitoring_1": ["Pathological_Group", "ED_or_ES", "DS_Origin", "Machine"],
@@ -181,6 +196,7 @@ for k in range(1, num_trainings + 1):
         df_experiment, df_current_pseudo, bias_axis, group_train_DA,
         n_classes, batch_size, hp_max_ratio=hp_max_ratio,
         target_size=pytorch_parameters.get("target_size", None),
+        synth_gmm_cfg=synth_gmm_parameters,
     )
 
     # Create step folder

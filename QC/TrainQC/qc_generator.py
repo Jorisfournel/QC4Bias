@@ -31,12 +31,20 @@ Formats de données supportés :
 """
 
 import os
+import sys
 import random
 import numpy as np
 import cv2
 import pandas as pd
 from scipy.ndimage import gaussian_filter, map_coordinates
 import tensorflow as tf
+
+# SynthGMM (optionnel — chemin relatif au package installé ou au repo)
+try:
+    from qc4bias.synth_gmm import SynthGMMAugment
+except ImportError:
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..', 'src'))
+    from qc4bias.synth_gmm import SynthGMMAugment
 
 
 # ── Détection du format de dataframe ─────────────────────────────────────────
@@ -372,6 +380,7 @@ class QCGenerator(tf.keras.utils.Sequence):
         steps_per_epoch: int = 6000,
         img_root:  str = '',
         data_root: str = '',
+        synth_gmm_cfg: dict | None = None,
     ):
         self.df               = df.reset_index(drop=True)
         self.n_classes        = n_classes
@@ -387,6 +396,19 @@ class QCGenerator(tf.keras.utils.Sequence):
         # Indice de la classe primaire pour conditionner le crop
         # (classe 1 = Myo dans le nouveau format, classe 1 dans l'ancien)
         self._dc_primary_col = 'dc_class1'
+
+        # SynthGMM : remplace l'IRM par une image synthétique
+        cfg = synth_gmm_cfg or {}
+        if cfg.get('enabled', False):
+            self._synth_gmm = SynthGMMAugment(
+                mu_range    = cfg.get('mu_range',    (0.0, 1.0)),
+                sigma_range = cfg.get('sigma_range', (0.0, 35.0 / 255.0)),
+                apply_bias  = cfg.get('apply_bias',  True),
+            )
+            self._p_synth_gmm = float(cfg.get('p', 0.5))
+        else:
+            self._synth_gmm   = None
+            self._p_synth_gmm = 0.0
 
     def __len__(self) -> int:
         return self._steps
@@ -418,8 +440,12 @@ class QCGenerator(tf.keras.utils.Sequence):
                     dsc_min_for_crop=self.dsc_min_for_crop,
                 )
 
-            # ── Augmentation d'intensité ──────────────────────────────────
-            if self.augment:
+            # ── SynthGMM : remplace l'IRM par une image synthétique ───────
+            # S'applique sur le masque prédit (mask) avec probabilité p.
+            # Mutuellement exclusif avec l'augmentation d'intensité classique.
+            if self._synth_gmm is not None and random.random() < self._p_synth_gmm:
+                img = self._synth_gmm(mask)
+            elif self.augment:
                 img = apply_intensity_augmentation(img)
 
             # ── Image à zéro (forcer prédiction masque-seul) ──────────────

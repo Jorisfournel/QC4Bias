@@ -76,3 +76,23 @@ FILTER_TRAIN_DS_ORIGIN = None
 
 # Restreindre à certains groupes pathologiques (None = tous)
 FILTER_TRAIN_GROUPS = None
+
+# ── Augmentation SynthGMM ──────────────────────────────────────────────────────
+#
+# Remplace l'IRM en entrée par une image synthétique SynthSeg-style générée
+# depuis le masque de segmentation disponible (prédit pour le QC, GT pour la seg).
+# Permet d'entraîner un modèle robuste aux changements de contraste inter-domaines.
+#
+# Paramètres :
+#   enabled   — activer/désactiver l'augmentation
+#   p         — probabilité d'appliquer SynthGMM à chaque sample (0=jamais, 1=toujours)
+#   mu_range  — plage d'échantillonnage de μ par région (normalisé [0,1])
+#   sigma_range — plage de σ (normalisé ; 35/255 ≈ 0.137 selon SynthSeg)
+#   apply_bias — multiplier par un champ de biais lisse après GMM
+SYNTH_GMM = {
+    "enabled":     False,
+    "p":           0.5,
+    "mu_range":    (0.0, 1.0),
+    "sigma_range": (0.0, 35.0 / 255.0),
+    "apply_bias":  True,
+}

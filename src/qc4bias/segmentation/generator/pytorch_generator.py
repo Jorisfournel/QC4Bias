@@ -6,6 +6,8 @@ applies the same augmentations (via imgaug), and returns tensors in
 PyTorch convention (C, H, W).
 """
 
+import random
+
 import numpy as np
 import cv2
 import torch
@@ -16,6 +18,7 @@ import imgaug as ia
 import imgaug.augmenters as iaa
 
 from qc4bias.ds_creation.analysis import get_paths_from_dataset_DF
+from qc4bias.synth_gmm import SynthGMMAugment
 
 # ── Augmentation pipeline (identical to TF version) ─────────────────────────
 ia.seed(1)
@@ -60,13 +63,27 @@ class SegmentationDataset(Dataset):
         not divide 128 evenly (e.g. DINOv2 patch_size=14 → target_size=196).
     """
 
-    def __init__(self, img_paths, label_paths, n_classes=5, augment=True, scale=255.0, target_size=None):
+    def __init__(self, img_paths, label_paths, n_classes=5, augment=True, scale=255.0,
+                 target_size=None, synth_gmm_cfg=None):
         self.img_paths = img_paths
         self.label_paths = label_paths
         self.n_classes = n_classes
         self.augment = augment
         self.scale = scale
         self.target_size = target_size
+
+        # SynthGMM : remplace l'IRM par une image synthétique depuis le GT label
+        cfg = synth_gmm_cfg or {}
+        if cfg.get('enabled', False):
+            self._synth_gmm = SynthGMMAugment(
+                mu_range    = cfg.get('mu_range',    (0.0, 1.0)),
+                sigma_range = cfg.get('sigma_range', (0.0, 35.0 / 255.0)),
+                apply_bias  = cfg.get('apply_bias',  True),
+            )
+            self._p_synth_gmm = float(cfg.get('p', 0.5))
+        else:
+            self._synth_gmm   = None
+            self._p_synth_gmm = 0.0
 
     def __len__(self):
         return len(self.img_paths)
@@ -86,6 +103,13 @@ class SegmentationDataset(Dataset):
             segmap = SegmentationMapsOnImage(label, shape=label.shape)
             image, label = seq(image=image, segmentation_maps=segmap)
             label = label.get_arr()
+
+        # SynthGMM : remplace l'image par une version synthétique depuis le GT label.
+        # Appliqué après l'augmentation géométrique (label déjà augmenté).
+        # L'image résultante est répétée sur les 3 canaux pour conserver le format RGB.
+        if self._synth_gmm is not None and random.random() < self._p_synth_gmm:
+            synth = self._synth_gmm(label)          # (H, W) float32
+            image = np.stack([synth, synth, synth], axis=-1)   # (H, W, 3)
 
         # Resize to target_size (after augmentation, before one-hot)
         if self.target_size is not None:
@@ -114,6 +138,7 @@ def get_train_test_dataloaders(
     hp_max_ratio=False,
     num_workers=4,
     target_size=None,
+    synth_gmm_cfg=None,
 ):
     """
     Build PyTorch DataLoaders with the same split/balancing logic as
@@ -213,8 +238,11 @@ def get_train_test_dataloaders(
     x_all_train = [x_all_train[i] for i in shuffle_idx]
     y_train = [y_train[i] for i in shuffle_idx]
 
-    train_ds = SegmentationDataset(x_all_train, y_train, n_classes, augment=True, target_size=target_size)
-    val_ds = SegmentationDataset(x_all_val, y_val, n_classes, augment=False, target_size=target_size)
+    # SynthGMM appliqué uniquement sur le train (pas la validation)
+    train_ds = SegmentationDataset(x_all_train, y_train, n_classes, augment=True,
+                                   target_size=target_size, synth_gmm_cfg=synth_gmm_cfg)
+    val_ds   = SegmentationDataset(x_all_val,   y_val,   n_classes, augment=False,
+                                   target_size=target_size)
 
     train_loader = DataLoader(
         train_ds,
