@@ -6,7 +6,7 @@ Lancer d'abord : python scripts/prepare_merged_df.py (sur le serveur)
 """
 import os
 
-GPU_ID = '0'
+GPU_ID = '1'
 
 # ── Racine du projet sur le serveur ──────────────────────────────────────────
 _SERVER_ROOT = '/disk01/Joris/Training/qc4bias'

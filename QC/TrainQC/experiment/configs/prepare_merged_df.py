@@ -106,7 +106,7 @@ def load_old_df() -> pd.DataFrame:
 
     # pred_path : model_folder est relatif à ROOT
     # ex: 'QC/MM_QCDS/K36_target_05/197/' → ROOT/QC/MM_QCDS/.../197/{suffix}
-    df['pred_path'] = '/disk01/Joris/Training/UK_QC/datas/QC' + '/' + df['model_folder'] + df['suffix']
+    df['pred_path'] = '/disk01/Joris/Training/UK_QC/datas/' + '/' + df['model_folder'] + df['suffix']
 
     df['gt_otsu_path'] = (ROOT + '/Test_Dataset_Final/APHM/'
                           + df['names'] + '/segmentations_gt_otsu/' + df['suffix'])
