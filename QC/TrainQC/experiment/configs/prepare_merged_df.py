@@ -27,7 +27,7 @@ from glob import glob
 # ── Racine du projet (2 niveaux au-dessus de scripts/) ───────────────────────
 ROOT = '/disk01/Joris/Training/qc4bias'
 
-ARCHS_DIR  = os.path.join(ROOT, 'QC', 'QC_DS_Archs',
+ARCHS_DIR  = os.path.join('/disk01/Joris/Training', 'QC_DS_Archs',
                            'output', 'dataframes')
 OLD_DF_PATH = os.path.join('/disk01/Joris/Training/UK_QC', 'df_2D_ultbal_APHM.csv')
 OUT_PATH    = os.path.join(ROOT, 'QC', 'Dataframes', 'df_merged_aphm.csv')
