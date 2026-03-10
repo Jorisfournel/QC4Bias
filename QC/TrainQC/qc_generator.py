@@ -433,7 +433,7 @@ class QCGenerator(tf.keras.utils.Sequence):
             dc_primary = float(row.get(self._dc_primary_col, 1.0) or 1.0)
 
             # ── Augmentation géométrique ──────────────────────────────────
-            if self.augment:
+            if self.augment and dc_primary >= self.dsc_min_for_crop:
                 img, mask = apply_geometric_augmentation(
                     img, mask,
                     dc_primary=dc_primary,

@@ -57,7 +57,13 @@
       "Bash(killall -9 python python3)",
       "Bash(killall -9 python)",
       "Read(//home/jorfo/Documents/Codage/Jupyter_Clean/QC4Bias/QC/TrainQC/**)",
-      "Bash(grep -v \"^$\")"
+      "Bash(grep -v \"^$\")",
+      "Read(//disk01/Joris/Training/QC_DS_Archs/output/**)",
+      "Bash(python3:*)",
+      "Bash(ls -la /home/jorfo/Documents/Codage/Jupyter_Clean/QC4Bias/QC/Dataframes/*.py)",
+      "Bash(source /home/jorfo/miniconda3/etc/profile.d/conda.sh)",
+      "Bash(ls /home/jorfo/anaconda*/envs/)",
+      "Bash(source /home/jorfo/miniforge3/etc/profile.d/conda.sh)"
     ],
     "additionalDirectories": [
       "/home/jorfo/Documents/Codage/Jupyter_Clean/QC4Bias/$dir"

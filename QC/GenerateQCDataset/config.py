@@ -149,6 +149,12 @@ SAMPLING_INTERVAL_HIGH = 10  # sauvegarder prédictions tous les N epochs
 MAX_ADAPTIVE_PHASES = 3
 EPOCHS_PER_ADAPTIVE_PHASE = 40
 
+# ── Protection contre les blocages en Phase 2 ──────────────────────────────────
+# Si le même target_dsc se répète pendant plus de N phases consécutives,
+# on réinitialise les poids du modèle et on ajoute de la stochasticité.
+# Cela évite les boucles infinies sur des bins impossibles à remplir.
+MAX_PHASES_SAME_TARGET = 5  # Nombre de phases identiques avant action corrective
+
 # ── DF minimal : suivi par image ───────────────────────────────────────────────
 
 # Si True : ne sauvegarde un masque (PNG + ligne DF) que si sa bin DSC est nouvelle

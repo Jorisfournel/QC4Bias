@@ -1,0 +1,26 @@
+import os
+GPU_ID = '0'
+DF_SOURCES = [{'path': r'/home/jorfo/Documents/Codage/Jupyter_Clean/QC4Bias/QC/Dataframes/df_APHM_tdf.csv', 'format': 'new'}]
+OLD_IMG_ROOT  = ''
+OLD_DATA_ROOT = ''
+OUTPUT_DIR  = r'/home/jorfo/Documents/Codage/Jupyter_Clean/QC4Bias/QC/TrainQC/output_compare'
+WEIGHTS_DIR = os.path.join(OUTPUT_DIR, 'weights')
+RESULTS_DIR = os.path.join(OUTPUT_DIR, 'results')
+FIGURES_DIR = os.path.join(OUTPUT_DIR, 'figures')
+TEST_PATIENT_FRACTION = 0.2
+SPLIT_SEED            = 42
+FILTER_DS_ORIGIN          = None
+FILTER_PATHOLOGICAL_GROUP = None
+N_CLASSES  = 3
+MODEL_ARCH = 'nnunet'
+K_FILTERS  = 45
+IMG_SIZE   = 128
+BATCH_SIZE      = 8
+N_EPOCHS        = 10
+STEPS_PER_EPOCH = 300
+LEARNING_RATE   = 0.001
+LR_DECAY        = 1e-05
+MODEL_NAME      = 'nnunet_gmm'
+P_ZERO_IMAGE     = 0.3
+DSC_MIN_FOR_CROP = 0.7
+SYNTH_GMM = {'enabled': True, 'p': 1.0, 'mu_range': (0.0, 1.0), 'sigma_range': (0.0, 35.0/255.0), 'apply_bias': True}

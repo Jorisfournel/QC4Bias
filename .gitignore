@@ -16,9 +16,10 @@ Test_Dataset_Final/
 checkpoints/
 saved_models/
 Papiers/
-output*/
 scripts/
+ignore/
 Dataframes/
+QC_DS/
 Synthseg*/
 __pycache__/
 *.pyc

@@ -31,7 +31,7 @@ except ImportError:
 # ── Paramètres ────────────────────────────────────────────────────────────────
 
 _HERE    = _root
-DF_PATH  = os.path.join(_HERE, 'Dataframes', 'df_APHM_tdf.csv')
+DF_PATH  = os.path.join(_HERE, '../Dataframes', 'df_APHM_tdf.csv')
 OUT_DIR  = os.path.join(_HERE, 'output_compare', 'figures')
 OUT_FILE = os.path.join(OUT_DIR, 'viz_qc_input.png')
 

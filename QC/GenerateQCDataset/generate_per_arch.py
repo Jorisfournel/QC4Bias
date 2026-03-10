@@ -566,9 +566,36 @@ def generate_for_arch(
     model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
     model = model.to(device)
 
+    # ── Détection de blocage en Phase 2 ────────────────────────────────────────
+    # Si le même target persiste > MAX_PHASES_SAME_TARGET, on ajoute stochasticité
+    max_same_target = getattr(cfg, 'MAX_PHASES_SAME_TARGET', 5)
+    prev_target = None
+    same_target_count = 0
+
     phase_idx = 0
     while not tracker.is_balanced():
         current_target = tracker.next_target_dsc()
+
+        # ── Détection de blocage : même target répété ──────────────────────────
+        if current_target == prev_target:
+            same_target_count += 1
+            if same_target_count >= max_same_target:
+                print(f"\n⚠️  [{model_id}] BLOCAGE DÉTECTÉ : target={current_target:.2f} répété {same_target_count} phases")
+                print(f"    Action : réinit poids + stochasticité")
+
+                # Réinitialiser les poids du modèle pour explorer différemment
+                model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
+                model = model.to(device)
+                same_target_count = 0  # Réinitialiser le compteur
+
+                # Ajouter stochasticité : perturbation aléatoire du target
+                stochastic_noise = np.random.uniform(-0.05, 0.05)  # ±0.05
+                current_target = float(np.clip(current_target + stochastic_noise, 0.05, 0.95))
+                print(f"    Nouveau target = {current_target:.2f} (original + bruit stochastique)")
+        else:
+            prev_target = current_target
+            same_target_count = 1
+
         criterion_target = DiceLossTarget(
             target_dsc=current_target,
             n_classes=cfg.N_CLASSES,

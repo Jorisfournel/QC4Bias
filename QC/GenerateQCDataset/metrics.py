@@ -14,6 +14,7 @@ MVSF : dérivé du RAVD, normalisé ∈ [0, 1]
 """
 
 import numpy as np
+import pandas as pd
 import cv2
 from typing import Sequence
 
@@ -172,6 +173,7 @@ def infer_and_compute_metrics(
         imgs  = []
         masks = []
         for rec in batch_records:
+
             img  = cv2.imread(rec['image_path'], cv2.IMREAD_COLOR)
             mask = cv2.imread(rec['gt_path'],    cv2.IMREAD_GRAYSCALE)
 
@@ -203,3 +205,72 @@ def infer_and_compute_metrics(
 
     model.train()
     return results
+
+# ── Recalculer DSC ───────────────────────────────────────────────
+
+def recompute_metrics(
+    dataframe: pd.DataFrame,
+    n_classes: int = 3,
+) -> list[dict]:
+    """
+    Effectue l'inférence sur tous les records et calcule les métriques 2D.
+
+    Le modèle est mis en mode eval; aucun gradient n'est calculé.
+
+    Parameters
+    ----------
+    model   : nn.Module — modèle de segmentation PyTorch
+    records : list[dict] — sortie de build_file_list()
+    device  : torch.device ou str
+    n_classes, batch_size : int
+
+    Returns
+    -------
+    list[dict] : chaque record enrichi de 'pred' (np.uint8 H×W)
+                 et de toutes les métriques 2D.
+    """
+    import torch
+    import torch.nn.functional as F
+
+    model.eval()
+    results = []
+
+    for i in range(0, len(records), batch_size):
+        batch_records = records[i : i + batch_size]
+
+        imgs  = []
+        masks = []
+        for rec in batch_records:
+            
+            img  = cv2.imread(rec['image_path'], cv2.IMREAD_COLOR)
+            mask = cv2.imread(rec['gt_path'],    cv2.IMREAD_GRAYSCALE)
+
+            if img is None or mask is None:
+                continue
+
+            img  = img.astype(np.float32) / 255.0
+            mask = np.clip(mask, 0, n_classes - 1)
+
+            imgs.append(img.transpose(2, 0, 1))   # (3, H, W)
+            masks.append(mask)
+
+        if not imgs:
+            continue
+
+        imgs_t = torch.tensor(np.stack(imgs, axis=0), dtype=torch.float32).to(device)
+
+        with torch.no_grad():
+            logits = model(imgs_t)                        # (B, C, H, W)
+            preds  = logits.argmax(dim=1).cpu().numpy()  # (B, H, W)
+
+        for j, (pred, gt, rec) in enumerate(zip(preds, masks, batch_records)):
+            pred = pred.astype(np.uint8)
+            gt   = gt.astype(np.uint8)
+
+            metrics = compute_metrics_2d(pred, gt, n_classes)
+            row = {**rec, **metrics, 'pred_array': pred}
+            results.append(row)
+
+    model.train()
+    return results
+

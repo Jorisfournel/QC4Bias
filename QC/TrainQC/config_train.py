@@ -56,7 +56,7 @@ FIGURES_DIR = os.path.join(OUTPUT_DIR, 'figures')
 # Fraction des patients réservée au test (ex: 0.2 = 20% des patients → test).
 # Le split est stratifié : même distribution de DS_Origin dans train et test
 # (si possible).
-TEST_PATIENT_FRACTION = 0.2
+TEST_PATIENT_FRACTION = 0.1
 
 # Graine pour la reproductibilité du split
 SPLIT_SEED = 42
@@ -76,13 +76,13 @@ FILTER_PATHOLOGICAL_GROUP = None
 # ── Modèle ────────────────────────────────────────────────────────────────────
 
 # Nombre de classes de segmentation (doit correspondre au dataframe)
-N_CLASSES = 5   # BG, Myo, Tra, Cav, MP
+N_CLASSES = 3  # BG, Myo, Tra, Cav, MP
 
 # Choix de l'architecture :
 #   'legacy'  — U-Net TF original (k=45 filtres, PReLU, connexions latérales)
 #   'nnunet'  — Architecture issue de la planification nnU-Net v2
 #               (6 stages, features [32,64,128,256,512,512], LeakyReLU, BN)
-MODEL_ARCH = 'nnunet'
+MODEL_ARCH = 'legacy'
 
 # Paramètres du modèle legacy uniquement
 K_FILTERS = 45
@@ -112,7 +112,7 @@ DSC_MIN_FOR_CROP = 0.7
 # ── Augmentation SynthGMM ──────────────────────────────────────────────────────
 SYNTH_GMM = {
     "enabled":     False,
-    "p":           0.5,
+    "p":           0.9,
     "mu_range":    (0.0, 1.0),
     "sigma_range": (0.0, 35.0 / 255.0),
     "apply_bias":  True,

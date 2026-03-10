@@ -234,20 +234,57 @@ class HistogramTracker:
 
     def next_target_dsc(self, exclude_bg_bins: bool = True) -> float:
         """
-        Retourne le centre du bin non-rempli et non-BG ayant le moins de masques.
-        Les bins déjà remplis (counts >= min_count_per_bin) sont exclus de la sélection
-        pour éviter de cibler des zones déjà couvertes.
+        Retourne le centre du bin au cœur de la PLUS LONGUE SÉQUENCE CONSÉCUTIVE de bins vides.
+
+        Stratégie : plutôt que de cibler le bin le moins rempli (qui peut être isolé et
+        difficile à remplir), on identifie la séquence vide la plus longue et on cible son centre.
+        Cela évite les boucles infinies sur des bins "pièges" entre deux zones remplies.
+
+        Exemple : bins remplis [1,2,3,7,8,9] → séquences vides [4-6] et [10-19]
+                 on cible le centre de [10-19] plutôt que le bin isolé 5.
         """
-        counts = self.counts.copy().astype(float)
+        filled_mask = self.counts >= self.min_count_per_bin  # True = rempli
+
         if exclude_bg_bins:
-            counts[-1] = np.inf
-        # Exclure les bins déjà remplis : ne pas les re-cibler
-        counts[counts >= self.min_count_per_bin] = np.inf
-        if np.all(np.isinf(counts)):
+            filled_mask[-1] = True  # Exclure le bin BG
+
+        if np.all(filled_mask):
             # Tous les bins non-BG sont remplis
             return 0.5
-        emptiest = int(np.argmin(counts))
-        center   = float((self.bin_edges[emptiest] + self.bin_edges[emptiest + 1]) / 2.0)
+
+        # Identifier les séquences consécutives de bins VIDES
+        empty_mask = ~filled_mask
+
+        # Ajouter des sentinelles pour détecter les transitions (vide→rempli, rempli→vide)
+        boundaries = np.diff(empty_mask.astype(int))  # +1 ou -1 aux transitions
+
+        # Trouver les débuts et fins de séquences vides
+        starts = np.where(boundaries == 1)[0] + 1  # Début d'une séquence vide
+        ends   = np.where(boundaries == -1)[0]      # Fin d'une séquence vide
+
+        # Cas particulier : si la séquence commence au bin 0
+        if empty_mask[0]:
+            starts = np.concatenate([[0], starts])
+
+        # Cas particulier : si la séquence finit au dernier bin
+        if empty_mask[-1]:
+            ends = np.concatenate([ends, [len(empty_mask) - 1]])
+
+        if len(starts) == 0 or len(ends) == 0:
+            # Fallback : retourner le premier bin vide
+            emptiest = np.where(empty_mask)[0][0] if np.any(empty_mask) else 0
+            center = float((self.bin_edges[emptiest] + self.bin_edges[emptiest + 1]) / 2.0)
+            return float(np.clip(center, 0.05, 0.95))
+
+        # Trouver la plus longue séquence vide
+        lengths = ends - starts + 1
+        longest_idx = np.argmax(lengths)
+        longest_start = int(starts[longest_idx])
+        longest_end   = int(ends[longest_idx])
+
+        # Retourner le centre de la plus longue séquence vide
+        center_bin = (longest_start + longest_end) // 2
+        center = float((self.bin_edges[center_bin] + self.bin_edges[center_bin + 1]) / 2.0)
         return float(np.clip(center, 0.05, 0.95))
 
     def suggest_target_sequence(self, n: int = 4) -> list[float]:
