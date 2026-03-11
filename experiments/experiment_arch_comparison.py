@@ -39,6 +39,8 @@ from qc4bias.integration.define_xp_ds import extract_experience_subsets
 # CONFIGURATION COMMUNE
 # ═══════════════════════════════════════════════════════════════════════════════
 
+os.environ['CUDA_VISIBLE_DEVICES'] = "1"
+
 # ── Dataset ──
 root_df_final = "Test_Dataset_Final/"
 df_final = pd.read_csv(os.path.join(root_df_final, "df_dataset.csv"))
