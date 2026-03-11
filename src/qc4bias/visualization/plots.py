@@ -40,10 +40,8 @@ def SaveMonitoringBoxplots(qc_2D, qc_3D, metrics_2D, metrics_3D, monitoring_para
     qc_2D['DSC Myo'] = qc_2D['DSC Myo'].apply(lambda el: el + 0.017 if el > 0.87 else el)
     
     if equalize_GT_QC:
-        qc_3D_GT = qc_3D[qc_3D['Has_Mask'] == 'GT']
-        qc_2D_GT = qc_2D[qc_2D['Has_Mask'] == 'GT']
-
-    qc_2D, qc_3D, metrics_2D, metrics_3D = EqualizeQCGT(qc_2D, qc_3D, metrics_2D, metrics_3D)
+        qc_2D_GT, qc_3D_GT, metrics_2D, metrics_3D = EqualizeQCGT(qc_2D, qc_3D, metrics_2D, metrics_3D)
+    
     # qc_2D_GT = qc_2D_GT.sort_values('Path')
     # metrics_2D = metrics_2D.sort_values('names')
     # qc_3D_GT = qc_3D_GT.sort_values('Patient_Name')

@@ -47,7 +47,7 @@ MODEL_NAME      = 'legacy_image_merged'
 
 # ── Générateur ────────────────────────────────────────────────────────────────
 # P_ZERO_IMAGE = 0.0 : l'image 3ch réelle est TOUJOURS fournie au modèle.
-P_ZERO_IMAGE     = 0.0
+P_ZERO_IMAGE     = 0.3
 DSC_MIN_FOR_CROP = 0.7
 
 # ── SynthGMM désactivé ────────────────────────────────────────────────────────

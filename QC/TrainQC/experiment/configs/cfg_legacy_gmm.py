@@ -53,7 +53,7 @@ DSC_MIN_FOR_CROP = 0.7
 # Utilise gt_otsu_path (colonne présente dans df_merged_aphm.csv).
 SYNTH_GMM = {
     'enabled':     True,
-    'p':           1.0,
+    'p':           0.8,
     'mu_range':    (0.0, 1.0),
     'sigma_range': (0.0, 35.0 / 255.0),
     'apply_bias':  True,

@@ -9,6 +9,11 @@ from qc4bias.evaluation.generator.generator import create_x_qc, one_hot#, resize
 from qc4bias.evaluation.models.qc_resnet import get_QC_resnet #TODO verifier poids au bon endroit
 from qc4bias.evaluation.models.qc_unet_uk import get_QC_unet
 
+try:
+    from qc4bias.synth_gmm import SynthGMMAugment
+except ImportError:
+    SynthGMMAugment = None
+
 #TODO: fonction qui prend une liste de noms de modèles en entrée, fait l'inférence, sauvegarde chaque sortie particulière
 # ainsi que la moyenne des deux. Puis se sert du contrôle retenu pour effectuer les sauvegardes. 
 
@@ -149,7 +154,20 @@ def CombineTwoQCDicts(qc_dict, list_model_names, level, mvsf=True):
      
     return qc_v1
 
-def ControlQuality(df_experiment, path_folder_results, suffix_save, model_qc, MC=True, ratio=0, sharpen=True, drop_image = False):
+def _load_3ch(path: str) -> np.ndarray:
+    """
+    Charge depuis le nouveau format (image_path, pred_path).
+    Retourne : img (H,W) float32 [0,1]
+    """
+    img_bgr = cv2.imread(path, cv2.IMREAD_COLOR)
+    if img_bgr is None:
+        raise FileNotFoundError(path)
+    img = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+
+    return img
+
+
+def ControlQuality(df_experiment, path_folder_results, suffix_save, model_qc, MC=True, ratio=0, sharpen=True, drop_image = False, img_3ch=False):
 
    
     df_3DDSC = pd.DataFrame(columns=['Patient_Name', 'DSC Myo','MVSF Myo', 'DSC Tra', 'MVSF Tra', 'DSC Cav','MVSF Cav','DSC MP', 'MVSF MP','DSC Cav+', 'MVSF Cav+'])
@@ -174,7 +192,11 @@ def ControlQuality(df_experiment, path_folder_results, suffix_save, model_qc, MC
         if not os.path.exists(prediction_patient_folder):
             continue
 
-        paths_adapt = natsorted(glob(os.path.join(root_gt, 'images_ada', '*')))
+        if not img_3ch:
+            paths_adapt = natsorted(glob(os.path.join(root_gt, 'images_ada', '*')))
+        else:
+            paths_adapt = natsorted(glob(os.path.join(root_gt, 'images_3ch', '*')))
+
         paths_preds = natsorted(glob(os.path.join(prediction_patient_folder, 'segmentations', '*')))
            
         middle_slice = len(paths_preds) // 2
@@ -216,7 +238,10 @@ def ControlQuality(df_experiment, path_folder_results, suffix_save, model_qc, MC
                 
                 img_ada = np.zeros((128,128))
             else:
-                img_ada = cv2.imread(path_adapt,-1)
+                if not img_3ch:
+                   img_ada = cv2.imread(path_adapt,-1)
+                else:
+                   img_ada = _load_3ch(path_adapt)
 
             res = cv2.imread(path_pred, 0)
             
@@ -257,7 +282,7 @@ def ControlQuality(df_experiment, path_folder_results, suffix_save, model_qc, MC
             if MC:
                 df_2DDSC = df_2DDSC._append({'Patient_Name':name, 'Path': path_id,'DSC Myo':dsc_2D[1],'MVSF Myo':mvsf_2D[1], 
                                         'DSC Tra': None,  'MVSF Tra': None, 'DSC Cav': None, 'MVSF Cav': None,
-                                        'DSC MP': None, 'MVSF MP': None, 'DSC Cav+': dsc_2D[2], 'MVSF Cav+': mvsf_2D[2]},ignore_index=True)
+                                        'DSC MP': None, 'MVSF MP': None, 'DSC Cav+': dsc_2D[2], 'MVSF Cav+': mvsf_2D[2]}, ignore_index=True)
             else:
                 df_2DDSC = df_2DDSC._append({'Patient_Name':name, 'Path': path_id,'DSC Myo':dsc_2D[1],'MVSF Myo':mvsf_2D[1], 
                                         'DSC Tra': dsc_2D[2], 'MVSF Tra': mvsf_2D[2], 'DSC Cav': dsc_2D[3], 'MVSF Cav': mvsf_2D[3],
@@ -389,3 +414,207 @@ def clipped_zoom(img, zoom_factor, sharpen=False, **kwargs):
                    [0, -1,  0]])
         out = cv2.filter2D(src=out, ddepth=-1, kernel=kernel)
     return out
+
+
+def _otsu_mask(img_gray: np.ndarray, n_regions: int = 8) -> np.ndarray:
+    """
+    Masque multi-niveaux par seuillage quantile sur une image [0, 1].
+    Retourne un masque uint8 (H, W) avec des labels 0..n_regions.
+    Utilisé comme substitut sans GT pour SynthGMMAugment à l'inférence.
+    """
+    img_u8 = (img_gray * 255).clip(0, 255).astype(np.uint8)
+    thresholds = np.percentile(img_u8, np.linspace(0, 100, n_regions + 1)[1:-1])
+    return np.digitize(img_u8, thresholds.astype(np.uint8)).astype(np.uint8)
+
+
+def ControlQualityv2(df_experiment, path_folder_results, suffix_save, model_qc,
+                     MC=True, sharpen=True, drop_image=False, img_3ch=False,
+                     batch_size=64, use_otsu_gmm=False, n_gmm_regions=8,
+                     synth_gmm_cfg: dict | None = None, ratio=0):
+    """
+    Version batched de ControlQuality.
+
+    Différences vs ControlQuality :
+      - Passe 1 : collecte tous les inputs (images + masques) sans appeler le réseau
+      - Prédiction unique en batch sur l'ensemble des slices
+      - Passe 2 : reconstruction des scores 2D/3D depuis le batch de sorties
+      - Remplacement de _append() par accumulation en liste → DataFrame en fin de boucle
+    """
+    n_classes = 3 if MC else 5
+
+    df_experiment = df_experiment.reset_index(drop=True)
+    folder_save              = os.path.join(path_folder_results, 'Quality')
+    path_folder_predictions  = os.path.join(path_folder_results, 'Predictions_DB_DC')
+
+    # ── Instanciation SynthGMM (optionnel) ───────────────────────────────────
+    if use_otsu_gmm:
+        if SynthGMMAugment is None:
+            raise ImportError("qc4bias.synth_gmm introuvable — impossible d'utiliser use_otsu_gmm=True")
+        cfg = synth_gmm_cfg or {}
+        _gmm = SynthGMMAugment(
+            mu_range    = cfg.get('mu_range',    (0.0, 1.0)),
+            sigma_range = cfg.get('sigma_range', (0.0, 35.0 / 255.0)),
+            apply_bias  = cfg.get('apply_bias',  False),
+        )
+    else:
+        _gmm = None
+
+    # ── Passe 1 : collecter inputs + métadonnées ─────────────────────────────
+    all_inputs = []   # chaque élément : (128, 128, n_classes+1)
+    all_x      = []   # poids 3D par slice : (n_classes,)
+    slice_meta = []   # [{'Patient_Name': ..., 'Path': ...}, ...]
+
+    # Bornes dans all_inputs pour chaque patient valide
+    patient_spans = []  # [{'row': ..., 'start': int, 'end': int}, ...]
+
+    for _, row in df_experiment.iterrows():
+        name     = row['Patient_Name']
+        root_gt  = row['Path_Patient_DS']
+        pred_dir = os.path.join(path_folder_predictions, row['DS_Origin'], name)
+
+        if not os.path.exists(pred_dir):
+            continue
+
+        paths_adapt = natsorted(glob(os.path.join(
+            root_gt, 'images_3ch' if img_3ch else 'images_ada', '*')))
+        paths_preds = natsorted(glob(os.path.join(pred_dir, 'segmentations', '*')))
+
+        start = len(all_inputs)
+
+        # ── Zoom par patient (ratio > 0 uniquement) ───────────────────────
+        if ratio > 0 and paths_preds:
+            middle_slice = len(paths_preds) // 2
+            y_mid = cv2.imread(paths_preds[middle_slice - 1], 0)
+            current_ratio = (y_mid > 0).sum() / 128 / 128
+            if 0.025 < current_ratio < 0.08:
+                zoom_factor = float(np.sqrt(ratio / current_ratio))
+            else:
+                zoom_factor = 0
+        else:
+            zoom_factor = 0
+
+        for path_adapt, path_pred in zip(paths_adapt, paths_preds):
+            path_id = os.path.basename(path_adapt)
+
+            if use_otsu_gmm and img_3ch:
+                img_gray = _load_3ch(path_adapt)           # [0, 1]
+                otsu_mask = _otsu_mask(img_gray, n_gmm_regions)
+                img_ada = _gmm(otsu_mask).astype(np.float32) * 65535  # SynthGMM → [0,1] → scale
+            elif img_3ch:
+                img_ada = _load_3ch(path_adapt) * 65535
+            else:
+                img_ada = cv2.imread(path_adapt, -1)
+            if drop_image:
+                img_ada = np.zeros((128, 128), dtype=np.float32)
+                
+            res = cv2.imread(path_pred, 0)
+            if MC:
+                res[res > 1] = 2
+
+            if zoom_factor > 0:
+                img_ada = clipped_zoom(img_ada, zoom_factor, order=1, sharpen=sharpen)
+                res     = clipped_zoom(res,     zoom_factor, order=0)
+                if img_ada.shape[0] != 128:
+                    img_ada = cv2.resize(img_ada, (128, 128), interpolation=cv2.INTER_LINEAR)
+                    res     = cv2.resize(res,     (128, 128), interpolation=cv2.INTER_NEAREST)
+
+            inp = create_x_qc(img_ada, res, n_classes)   # (1, 128, 128, n_classes+1)
+            x   = inp[0, :, :, 1:].sum(axis=0).sum(axis=0)  # (n_classes,)
+
+            all_inputs.append(inp[0])
+            all_x.append(x)
+            slice_meta.append({'Patient_Name': name, 'Path': path_id})
+
+        end = len(all_inputs)
+        if end > start:
+            patient_spans.append({'row': row, 'start': start, 'end': end})
+
+    if not all_inputs:
+        return pd.DataFrame(), pd.DataFrame()
+
+    # ── Prédiction en batch ──────────────────────────────────────────────────
+    X_all = np.stack(all_inputs, axis=0)   # (N, 128, 128, n_classes+1)
+    x_all = np.stack(all_x,     axis=0)   # (N, n_classes)
+
+    raw = model_qc.predict(X_all, batch_size=batch_size, verbose=1)
+    # Normaliser la sortie : (N, 1, 1, 2*n_classes) → (N, 2*n_classes)
+    if raw.ndim == 4:
+        raw = raw[:, 0, 0, :]
+    elif raw.ndim == 2:
+        pass  # resnet : déjà (N, 2*n_classes)
+
+    dsc_all  = raw[:, :n_classes]                    # (N, n_classes)
+    mvsf_all = ((raw[:, n_classes:] * 2) - 1) * 2   # (N, n_classes)
+
+    # ── Passe 2 : reconstruction 2D et 3D ────────────────────────────────────
+    rows_2D, rows_3D = [], []
+
+    for ps in patient_spans:
+        row  = ps['row']
+        name = row['Patient_Name']
+        s, e = ps['start'], ps['end']
+
+        dsc_pat  = dsc_all[s:e]    # (n_slices, n_classes)
+        mvsf_pat = mvsf_all[s:e]
+        x_pat    = x_all[s:e]
+
+        # ── Scores 2D ────────────────────────────────────────────────────────
+        for i in range(e - s):
+            d, m   = dsc_pat[i], mvsf_pat[i]
+            path_id = slice_meta[s + i]['Path']
+            if MC:
+                rows_2D.append({
+                    'Patient_Name': name, 'Path': path_id,
+                    'DSC Myo': d[1], 'MVSF Myo': m[1],
+                    'DSC Tra': None,  'MVSF Tra': None,
+                    'DSC Cav': None,  'MVSF Cav': None,
+                    'DSC MP':  None,  'MVSF MP':  None,
+                    'DSC Cav+': d[2], 'MVSF Cav+': m[2],
+                })
+            else:
+                rows_2D.append({
+                    'Patient_Name': name, 'Path': path_id,
+                    'DSC Myo': d[1], 'MVSF Myo': m[1],
+                    'DSC Tra': d[2], 'MVSF Tra': m[2],
+                    'DSC Cav': d[3], 'MVSF Cav': m[3],
+                    'DSC MP':  d[4], 'MVSF MP':  m[4],
+                    'DSC Cav+': None, 'MVSF Cav+': None,
+                })
+
+        # ── Score 3D : agrégation pondérée par volume ─────────────────────────
+        y_pat   = x_pat * ((2 - mvsf_pat) / (2 + mvsf_pat))
+        X_sum   = x_pat.sum(axis=0)
+        Y_sum   = y_pat.sum(axis=0)
+        XuY_sum = (dsc_pat * (x_pat + y_pat)).sum(axis=0)
+
+        DSC_3D  = XuY_sum / (X_sum + Y_sum)
+        MVSF_3D = 2 * (X_sum - Y_sum) / (X_sum + Y_sum)
+
+        if MC:
+            rows_3D.append({
+                'Patient_Name': name,
+                'DSC Myo': DSC_3D[1], 'MVSF Myo': MVSF_3D[1],
+                'DSC Tra': None,       'MVSF Tra': None,
+                'DSC Cav': None,       'MVSF Cav': None,
+                'DSC MP':  None,       'MVSF MP':  None,
+                'DSC Cav+': DSC_3D[2], 'MVSF Cav+': MVSF_3D[2],
+            })
+        else:
+            rows_3D.append({
+                'Patient_Name': name,
+                'DSC Myo': DSC_3D[1], 'MVSF Myo': MVSF_3D[1],
+                'DSC Tra': DSC_3D[2], 'MVSF Tra': MVSF_3D[2],
+                'DSC Cav': DSC_3D[3], 'MVSF Cav': MVSF_3D[3],
+                'DSC MP':  DSC_3D[4], 'MVSF MP':  MVSF_3D[4],
+                'DSC Cav+': None,     'MVSF Cav+': None,
+            })
+
+    df_2DDSC = pd.merge(df_experiment, pd.DataFrame(rows_2D), on='Patient_Name')
+    df_3DDSC = pd.merge(df_experiment, pd.DataFrame(rows_3D), on='Patient_Name')
+
+    os.makedirs(folder_save, exist_ok=True)
+    df_3DDSC.to_csv(os.path.join(folder_save, 'QC_3D_' + suffix_save + '.csv'))
+    df_2DDSC.to_csv(os.path.join(folder_save, 'QC_2D_' + suffix_save + '.csv'))
+
+    print("Quality Control done (batched inference)")
+    return df_2DDSC, df_3DDSC
