@@ -136,7 +136,7 @@ model_qc = get_QC_unet(
     k=45,
     weights_path=os.path.join(
         os.path.dirname(__file__), "..",
-        "Evaluation_3", "Weights", "model_dc_2D_UO_ultbal_1Do.hdf5",
+        "UK_QC/poids/", "model_dc_2D_UO_ultbal_1Do.hdf5",
     ),
 )
 print("Modèle QC chargé.")
