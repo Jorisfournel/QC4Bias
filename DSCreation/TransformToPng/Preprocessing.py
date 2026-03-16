@@ -94,31 +94,38 @@ def vol_seg_to_crop(data, data1, PATH_TO_DATA):
         rois.append(roi)
     return rois
 
-def img_pre_proc2(imgs):
+def img_pre_proc2(imgs, UKBB=False):
     """ Preprocessing function for the doctor_fct2.
         Takes a list of imgs as input and returns two lists,
         one list where different image processings are 
         also applied and concatenated on the channel axis
         and one list where only adapthist equalization is used """
-        
+    
+    
+
     imgs_redim = []
     imgs_preproc = []
     
     for img in imgs:
         
         img_nor = normalize_minmax(img) 
-        img_ada = exposure.equalize_adapthist(img_nor) * 65535
-        img_his = exposure.equalize_hist(img_nor) * 65535
+        img_ada = exposure.equalize_adapthist(img_nor) #* 65535
+        img_his = exposure.equalize_hist(img_nor)# * 65535
           
         
         img_3ch = np.zeros((128,128,3)) 
         img_3ch[:, :, 0] = img_ada 
         img_3ch[:, :, 1] = img_his 
-        img_3ch[:, :, 2] = img_nor * 65535  
+        img_3ch[:, :, 2] = img_nor #* 65535  
         img_3ch = img_3ch
         
-        imgs_redim.append(img_ada.astype('uint16'))
-        imgs_preproc.append(img_3ch.astype('uint16'))
+        #if UKBB:
+
+        #    img_ada = cv2.filter2D(src=img_ada, ddepth=-1, kernel=kernel)
+        #    img_3ch = cv2.filter2D(src=img_3ch, ddepth=-1, kernel=kernel)
+
+        imgs_redim.append((img_ada*65535).astype('uint16'))
+        imgs_preproc.append((img_3ch*65535).astype('uint16'))
 
     return imgs_redim, imgs_preproc
 
@@ -134,40 +141,43 @@ def normalize_minmax(data):
         img = np.zeros_like(data)            
     return img
 
-def CropPreprocess(vol,seg_vol):
+def CropPreprocess(vol,seg_vol, UKBB=False):
 
-        n_imgs = vol.shape[-1]
+    n_imgs = vol.shape[-1]
 
-        serie = []
+    serie = []
 
-            
-        for k in range(n_imgs):
-            
-            img, mask = vol[:,:,k], seg_vol[:,:,k]
-            
-            if np.sum(mask) == 0:
-                continue
-                
-            center = get_center(mask)
-            serie.append([center, img, mask])
-            
-        array_centers = np.array([c[0] for c in serie])
-        mean_center = get_mean_center(array_centers)
         
-        rois_vol, rois_seg = [], []
+    for k in range(n_imgs):
+        
+        img, mask = vol[:,:,k], seg_vol[:,:,k]
+        
+        if np.sum(mask) == 0:
+            continue
             
-        for center, img, seg in serie:
-                
-                cX, cY = center[1], center[0]
-                h = 128
-                bbox = int(cX) - h/2,int(cY) - h/2,int(cX) + h/2,int(cY) + h/2
-                roi_vol, roi_seg = imcrop(img, bbox) , imcrop(seg, bbox)
-                rois_vol.append(roi_vol)
-                rois_seg.append(roi_seg)
-                
-        rois_ada, rois_ch3 = img_pre_proc2(rois_vol)
+        center = get_center(mask)
+        serie.append([center, img, mask])
+        
+    array_centers = np.array([c[0] for c in serie])
+    mean_center = get_mean_center(array_centers)
+    
+    rois_vol, rois_seg = [], []
+        
+    for center, img, seg in serie:
+            
+            cX, cY = center[1], center[0]
+            h = 128
+            bbox = int(cX) - h/2,int(cY) - h/2,int(cX) + h/2,int(cY) + h/2
+            roi_vol, roi_seg = imcrop(img, bbox) , imcrop(seg, bbox)
+            rois_vol.append(roi_vol)
+            rois_seg.append(roi_seg)
+            
+    #rois_vol = (normalize_minmax(np.array(rois_vol)) * 65535).astype('uint16')
+         
+    rois_ada, rois_ch3 = img_pre_proc2(rois_vol, UKBB)
 
-        return rois_ada, rois_ch3, rois_seg
+    return rois_ada, rois_ch3, rois_seg
+    #return rois_vol, rois_vol, rois_seg
 
 
 def OrderMaskValues(seg, ds='ACDC'):
@@ -191,6 +201,11 @@ def OrderMaskValues(seg, ds='ACDC'):
 
     if 'UKBB' in ds:
         seg[seg == 3] = 0
+        seg[seg == 2] = 3
+        seg[seg == 1] = 2
+        seg[seg == 3] = 1
+
+    if 'Emidec' in ds:
         seg[seg == 2] = 3
         seg[seg == 1] = 2
         seg[seg == 3] = 1

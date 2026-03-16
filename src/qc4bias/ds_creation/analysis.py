@@ -10,6 +10,37 @@ import numpy as np
 import cv2
 
 
+def clean_columns(df):
+
+    columns = df.columns
+    delete_columns = [col for col in columns if 'Unnamed' in col]
+    df = df.drop(delete_columns, axis=1)
+
+    return df
+
+def Combine_DA_PL(df_A, df_pl, dataset_visualization_parameters):
+
+    if df_pl.empty:
+        return df_A
+
+    df_A_adjusted = pd.DataFrame()
+
+    for n, row in df_A.iterrows():
+
+        n_slices = row['Number_Slices']
+
+        for slice in range(n_slices):
+             df_A_adjusted = df_A_adjusted.append(row, ignore_index=True)
+
+    if not df_pl.empty:
+
+        columns_to_plot = dataset_visualization_parameters['columns_to_plot']
+
+        df_step = pd.concat([df_pl[columns_to_plot], df_A_adjusted[columns_to_plot]])
+
+    return df_step
+
+
 def get_paths_from_dataset_DF(df, pseudo=False):
     # Beware to give patients with existing GT if to use for segmentation training generator
     # I
@@ -161,5 +192,428 @@ def get_difference_dfs(df1, df2):
 
     # Reset index if needed
     df_diff = result_df.reset_index(drop=True)
-    
+
     return df_diff
+
+
+def PreprocessTableExperiment(df):
+
+    # Modifier les lignes où 'DS_Origin' est 'ACDC' et la machine est 'Siemens'
+    df.loc[(df['DS_Origin'] == 'M&M') & (df['Machine'] == 'Siemens 1.5T'), 'Machine'] = 'Siemens 3T'
+    df['DS_Origin'] = df['DS_Origin'].replace('Pheno', 'APHM')
+    df = df[~df['DS_Origin'].isin(['UKBB', 'UKBB_GT'])]
+    df.loc[(df['Sex'] == '0.0'), 'Sex'] = 'F'
+
+    # Create some categorical groups for continuous variables with quantiles
+    df['Age_group'], age_bins = pd.qcut(df['Age'], q=4, retbins=True)
+    df['Age_group'] = df['Age_group'].apply(lambda x: f"[{int(x.left)} - {int(x.right)}]")
+
+    df['Weight_group'], weight_bins = pd.qcut(df['Weight'], q=4, retbins=True)
+    df['Weight_group'] = df['Weight_group'].apply(lambda x: f"[{int(x.left)} - {int(x.right)}]")
+
+    df['Height_group'], height_bins = pd.qcut(df['Height'], q=4, retbins=True)
+    df['Height_group'] = df['Height_group'].apply(lambda x: f"[{int(x.left)} - {int(x.right)}]")
+
+    df = replace_rare_categories(df, ['Pathological_Group'], threshold=0.01)
+
+    return df
+
+
+def PreprocessTableExperiment_UK(df):
+
+    df.loc[(df['Sex'] == 0), 'Sex'] = 'F'
+    df.loc[(df['Sex'] == 1), 'Sex'] = 'M'
+
+    df.loc[(df['Age'] < 0), 'Age'] = np.nan
+    # Create some categorical groups for continuous variables with quantiles
+    df['Age_group'], age_bins = pd.qcut(df['Age'], q=5, retbins=True)
+    df['Age_group'] = df['Age_group'].apply(lambda x: f"[{int(x.left)} - {int(x.right)}]")
+
+    return df
+
+def boundaries_from_group(group):
+
+    group = group.replace(' ', '')
+    boundaries = group.split('-')
+    boundaries = [float(val) for val in boundaries]
+
+    return boundaries
+
+def assign_group(element, boundaries, groups):
+
+    for n, boundary in enumerate(boundaries[1:]):
+        if element < boundary:
+            break
+
+    group = groups[n]
+    return group
+
+
+def replace_rare_categories(df, columns, threshold=0.01):
+    """
+    Replace categories in specified columns that occur less than the threshold (percentage) with 'Other'.
+
+    Parameters:
+    - df: Pandas DataFrame containing the data.
+    - columns: List of column names to apply the replacement on.
+    - threshold: Float, frequency threshold below which categories are replaced with 'Other'. Default is 0.02 (2%).
+
+    Returns:
+    - df: The modified DataFrame with rare categories replaced by 'Other'.
+    """
+    for col in columns:
+        value_counts = df[col].value_counts(normalize=True)
+        rare_categories = value_counts[value_counts < threshold].index
+        df[col] = df[col].apply(lambda x: 'Other' if x in rare_categories else x)
+
+    return df
+
+
+def extract_DS_stats(df, filter_UK=True):
+    df['DS_Origin'] = df['DS_Origin'].replace('Pheno', 'APHM')
+
+    if filter_UK:
+        df_filtered = df[~df['DS_Origin'].isin(['UKBB', 'UKBB_GT'])]
+        df_filtered = df_filtered[~df_filtered['ED_or_ES'].isin(['ES'])]
+    else:
+        df_filtered = df.copy()
+
+    demographics_params = ['Sex', 'Age', 'Weight', 'Height']
+    pathological_groups = natsorted(df_filtered['Pathological_Group'].unique())
+    machine_types = natsorted(df_filtered['Machine'].unique())
+    races = natsorted(df_filtered['Race'].unique())
+
+    stats = {}
+
+    def mean_sd(series):
+        return f"{series.mean():.2f} ± {series.std():.2f}"
+
+    stats['Demographics'] = {}
+    for param in demographics_params:
+        stats['Demographics'][param] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            group_data = df_filtered[df_filtered['DS_Origin'] == origin][param]
+            if param == 'Sex':
+                stats['Demographics'][param][origin] = (group_data == 'M').sum()
+            else:
+                stats['Demographics'][param][origin] = mean_sd(group_data)
+        if param == 'Sex':
+            stats['Demographics'][param]['Total'] = (df_filtered['Sex'] == 'M').sum()
+        else:
+            stats['Demographics'][param]['Total'] = mean_sd(df_filtered[param])
+
+    stats['Pathological Groups'] = {}
+    for group in pathological_groups:
+        stats['Pathological Groups'][group] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            stats['Pathological Groups'][group][origin] = (df_filtered[(df_filtered['DS_Origin'] == origin) &
+                                    (df_filtered['Pathological_Group'] == group)]).shape[0]
+        stats['Pathological Groups'][group]['Total'] = df_filtered[df_filtered['Pathological_Group'] == group].shape[0]
+
+    stats['Imaging'] = {}
+    for machine in machine_types:
+        stats['Imaging'][machine] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            stats['Imaging'][machine][origin] = (df_filtered[(df_filtered['DS_Origin'] == origin) &
+                                        (df_filtered['Machine'] == machine)]).shape[0]
+        stats['Imaging'][machine]['Total'] = df_filtered[df_filtered['Machine'] == machine].shape[0]
+
+    stats['Race'] = {}
+    for race in races:
+        stats['Race'][race] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            stats['Race'][race][origin] = (df_filtered[(df_filtered['DS_Origin'] == origin) &
+                                        (df_filtered['Race'] == race)]).shape[0]
+        stats['Race'][race]['Total'] = df_filtered[df_filtered['Race'] == race].shape[0]
+
+    stats['Imaging']['ED_or_ES'] = {}
+    for origin in df_filtered['DS_Origin'].unique():
+        ed_count = df_filtered[(df_filtered['DS_Origin'] == origin) & (df_filtered['ED_or_ES'] == 'ED')].shape[0]
+        es_count = df_filtered[(df_filtered['DS_Origin'] == origin) & (df_filtered['ED_or_ES'] == 'ES')].shape[0]
+        stats['Imaging']['ED_or_ES'][origin] = f"ED: {ed_count} / ES: {es_count}"
+    total_ed_count = df_filtered[df_filtered['ED_or_ES'] == 'ED'].shape[0]
+    total_es_count = df_filtered[df_filtered['ED_or_ES'] == 'ES'].shape[0]
+    stats['Imaging']['ED_or_ES']['Total'] = f"ED: {total_ed_count} / ES: {total_es_count}"
+
+    return stats
+
+
+def extract_DS_stats_uk(df, filter_UK=True):
+    df['DS_Origin'] = df['DS_Origin'].replace('Pheno', 'APHM')
+
+    if filter_UK:
+        df_filtered = df[~df['DS_Origin'].isin(['UKBB', 'UKBB_GT'])]
+        df_filtered = df_filtered[~df_filtered['ED_or_ES'].isin(['ES'])]
+    else:
+        df_filtered = df.copy()
+
+    demographics_params = ['Sex', 'Age', 'Weight', 'Height']
+    pathological_groups = natsorted(df_filtered['Pathological_Group'].unique())
+    machine_types = natsorted(df_filtered['Machine'].unique())
+    races = natsorted(df_filtered['Race'].unique())
+    risk_factors = ['All death', 'Cardiac death',
+       'HDLcholesterol', 'Cholesterol', 'Systolicbloodpressureautomatedreading',
+       'Diastolicbloodpressureautomatedreading', 'hypertension',
+       'Hypercholesterolemia', 'Diabetes', 'HR']
+    categorical = ['All death', 'Cardiac death', 'hypertension', 'Hypercholesterolemia', 'Diabetes']
+
+    stats = {}
+
+    def mean_sd(series):
+        return f"{series.mean():.2f} ± {series.std():.2f}"
+
+    stats['Demographics'] = {}
+    for param in demographics_params:
+        stats['Demographics'][param] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            group_data = df_filtered[df_filtered['DS_Origin'] == origin][param]
+            if param == 'Sex':
+                stats['Demographics'][param][origin] = (group_data == 'M').sum()
+            else:
+                stats['Demographics'][param][origin] = mean_sd(group_data)
+        if param == 'Sex':
+            stats['Demographics'][param]['Total'] = (df_filtered['Sex'] == 'M').sum()
+        else:
+            stats['Demographics'][param]['Total'] = mean_sd(df_filtered[param])
+
+    stats['Pathological Groups'] = {}
+    for group in pathological_groups:
+        stats['Pathological Groups'][group] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            stats['Pathological Groups'][group][origin] = (df_filtered[(df_filtered['DS_Origin'] == origin) &
+                                    (df_filtered['Pathological_Group'] == group)]).shape[0]
+        stats['Pathological Groups'][group]['Total'] = df_filtered[df_filtered['Pathological_Group'] == group].shape[0]
+
+    stats['Imaging'] = {}
+    for machine in machine_types:
+        stats['Imaging'][machine] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            stats['Imaging'][machine][origin] = (df_filtered[(df_filtered['DS_Origin'] == origin) &
+                                        (df_filtered['Machine'] == machine)]).shape[0]
+        stats['Imaging'][machine]['Total'] = df_filtered[df_filtered['Machine'] == machine].shape[0]
+
+    stats['Race'] = {}
+    for race in races:
+        stats['Race'][race] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            stats['Race'][race][origin] = (df_filtered[(df_filtered['DS_Origin'] == origin) &
+                                        (df_filtered['Race'] == race)]).shape[0]
+        stats['Race'][race]['Total'] = df_filtered[df_filtered['Race'] == race].shape[0]
+
+    stats['Risk factors'] = {}
+    for param in risk_factors:
+        stats['Risk factors'][param] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            group_data = df_filtered[df_filtered['DS_Origin'] == origin][param].apply(lambda el: np.nan if el == '#NULL!' else el).dropna()
+            if param in categorical:
+                stats['Risk factors'][param][origin] = (group_data == 1).sum()
+            else:
+                stats['Risk factors'][param][origin] = mean_sd(group_data.astype(float))
+        if param in categorical:
+            stats['Risk factors'][param]['Total'] = (df_filtered[param] == 1).sum()
+        else:
+            stats['Risk factors'][param]['Total'] = mean_sd(df_filtered[param].apply(lambda el: np.nan if el == '#NULL!' else el).dropna().astype(float))
+
+    stats['Imaging']['ED_or_ES'] = {}
+    for origin in df_filtered['DS_Origin'].unique():
+        ed_count = df_filtered[(df_filtered['DS_Origin'] == origin) & (df_filtered['ED_or_ES'] == 'ED')].shape[0]
+        es_count = df_filtered[(df_filtered['DS_Origin'] == origin) & (df_filtered['ED_or_ES'] == 'ES')].shape[0]
+        stats['Imaging']['ED_or_ES'][origin] = f"ED: {ed_count} / ES: {es_count}"
+    total_ed_count = df_filtered[df_filtered['ED_or_ES'] == 'ED'].shape[0]
+    total_es_count = df_filtered[df_filtered['ED_or_ES'] == 'ES'].shape[0]
+    stats['Imaging']['ED_or_ES']['Total'] = f"ED: {total_ed_count} / ES: {total_es_count}"
+
+    return stats
+
+
+def extract_DS_stats_em(df, filter_UK=True):
+    df['DS_Origin'] = df['DS_Origin'].replace('Pheno', 'APHM')
+
+    if filter_UK:
+        df_filtered = df[~df['DS_Origin'].isin(['UKBB', 'UKBB_GT'])]
+        df_filtered = df_filtered[~df_filtered['ED_or_ES'].isin(['ES'])]
+    else:
+        df_filtered = df.copy()
+
+    demographics_params = ['Sex', 'Age', 'Weight', 'Height']
+    pathological_groups = natsorted(df_filtered['Pathological_Group'].unique())
+    machine_types = natsorted(df_filtered['Machine'].unique())
+    races = natsorted(df_filtered['Race'].unique())
+    risk_factors = ['Arterial hypertension', 'Diabetes',
+        'Familial history of coronary artery disease',
+        'Overweight', 'Tobacco', 'NTProBNP', 'Killip Max', 'ECG (ST +)', 'LVEF',
+        'Troponin']
+    categorical = ['Arterial hypertension', 'Diabetes',
+        'Familial history of coronary artery disease',
+        'Overweight', 'Tobacco', 'ECG (ST +)']
+
+    stats = {}
+
+    def mean_sd(series):
+        return f"{series.mean():.2f} ± {series.std():.2f}"
+
+    stats['Demographics'] = {}
+    for param in demographics_params:
+        stats['Demographics'][param] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            group_data = df_filtered[df_filtered['DS_Origin'] == origin][param]
+            if param == 'Sex':
+                stats['Demographics'][param][origin] = (group_data == 'M').sum()
+            else:
+                stats['Demographics'][param][origin] = mean_sd(group_data)
+        if param == 'Sex':
+            stats['Demographics'][param]['Total'] = (df_filtered['Sex'] == 'M').sum()
+        else:
+            stats['Demographics'][param]['Total'] = mean_sd(df_filtered[param])
+
+    stats['Pathological Groups'] = {}
+    for group in pathological_groups:
+        stats['Pathological Groups'][group] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            stats['Pathological Groups'][group][origin] = (df_filtered[(df_filtered['DS_Origin'] == origin) &
+                                    (df_filtered['Pathological_Group'] == group)]).shape[0]
+        stats['Pathological Groups'][group]['Total'] = df_filtered[df_filtered['Pathological_Group'] == group].shape[0]
+
+    stats['Imaging'] = {}
+    for machine in machine_types:
+        stats['Imaging'][machine] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            stats['Imaging'][machine][origin] = (df_filtered[(df_filtered['DS_Origin'] == origin) &
+                                        (df_filtered['Machine'] == machine)]).shape[0]
+        stats['Imaging'][machine]['Total'] = df_filtered[df_filtered['Machine'] == machine].shape[0]
+
+    stats['Risk factors'] = {}
+    for param in risk_factors:
+        stats['Risk factors'][param] = {}
+        for origin in df_filtered['DS_Origin'].unique():
+            group_data = df_filtered[df_filtered['DS_Origin'] == origin][param].apply(lambda el: np.nan if el == '#NULL!' else el).dropna()
+            if param in categorical:
+                stats['Risk factors'][param][origin] = (group_data == ' Y').sum()
+            else:
+                stats['Risk factors'][param][origin] = mean_sd(group_data.astype(float))
+        if param in categorical:
+            stats['Risk factors'][param]['Total'] = (df_filtered[param] == 1).sum()
+        else:
+            stats['Risk factors'][param]['Total'] = mean_sd(df_filtered[param].apply(lambda el: np.nan if el == '#NULL!' else el).dropna().astype(float))
+
+    stats['Imaging']['ED_or_ES'] = {}
+    for origin in df_filtered['DS_Origin'].unique():
+        ed_count = df_filtered[(df_filtered['DS_Origin'] == origin) & (df_filtered['ED_or_ES'] == 'ED')].shape[0]
+        es_count = df_filtered[(df_filtered['DS_Origin'] == origin) & (df_filtered['ED_or_ES'] == 'ES')].shape[0]
+        stats['Imaging']['ED_or_ES'][origin] = f"ED: {ed_count} / ES: {es_count}"
+    total_ed_count = df_filtered[df_filtered['ED_or_ES'] == 'ED'].shape[0]
+    total_es_count = df_filtered[df_filtered['ED_or_ES'] == 'ES'].shape[0]
+    stats['Imaging']['ED_or_ES']['Total'] = f"ED: {total_ed_count} / ES: {total_es_count}"
+
+    return stats
+
+
+def generate_latex_table(stats):
+
+    latex_str = "\\begin{table}[ht]\n\\centering\n\\begin{tabular}{lccc|c}\n"
+    latex_str += "\\hline\n"
+    latex_str += "Parameter & APHM & ACDC & M\&M & Total \\\\\n"
+    latex_str += "\\hline\n"
+
+    latex_str += "\\multicolumn{5}{c}{\\textbf{Demographics}} \\\\\n"
+    for param in stats['Demographics']:
+        latex_str += f"{param} & "
+        latex_str += " & ".join([str(stats['Demographics'][param].get(origin, '-'))
+                                 for origin in ['APHM', 'ACDC', 'M&M']])
+        latex_str += f" & {stats['Demographics'][param]['Total']} \\\\\n"
+
+    latex_str += "\\hline\n"
+    latex_str += "\\multicolumn{5}{c}{\\textbf{Pathological Groups}} \\\\\n"
+    for group in stats['Pathological Groups']:
+        latex_str += f"{group} & "
+        latex_str += " & ".join([str(stats['Pathological Groups'][group].get(origin, '-'))
+                                 for origin in ['APHM', 'ACDC', 'M&M']])
+        latex_str += f" & {stats['Pathological Groups'][group]['Total']} \\\\\n"
+
+    latex_str += "\\hline\n"
+    latex_str += "\\multicolumn{5}{c}{\\textbf{Imaging}} \\\\\n"
+    for machine in stats['Imaging']:
+        latex_str += f"{machine} & "
+        latex_str += " & ".join([str(stats['Imaging'][machine].get(origin, '-'))
+                                 for origin in ['APHM', 'ACDC', 'M&M']])
+        latex_str += f" & {stats['Imaging'][machine]['Total']} \\\\\n"
+
+    latex_str += f"ED/ES & "
+    latex_str += " & ".join([str(stats['Imaging']['ED_or_ES'].get(origin, '-'))
+                         for origin in ['APHM', 'ACDC', 'M&M']])
+    latex_str += f" & {stats['Imaging']['ED_or_ES']['Total']} \\\\\n"
+
+    latex_str += "\\hline\n"
+    latex_str += "\\end{tabular}\n\\caption{Population statistics for different datasets.}\n\\end{table}"
+    return latex_str
+
+
+def generate_latex_table_uk(stats, origins=['UKBB', 'UKBB_GT']):
+
+    latex_str = "\\begin{table}[ht]\n\\centering\n\\begin{tabular}{lccc|c}\n"
+    latex_str += "\\hline\n"
+    latex_str += "Parameter & UK Biobank & UK Biobank GT \\\\\n"
+    latex_str += "\\hline\n"
+
+    latex_str += "\\multicolumn{5}{c}{\\textbf{Demographics}} \\\\\n"
+    for param in stats['Demographics']:
+        latex_str += f"{param} & "
+        latex_str += " & ".join([str(stats['Demographics'][param].get(origin, '-'))
+                                 for origin in origins])
+        latex_str += f" & {stats['Demographics'][param]['Total']} \\\\\n"
+
+    latex_str += "\\hline\n"
+    latex_str += "\\multicolumn{5}{c}{\\textbf{Race}} \\\\\n"
+    for group in stats['Race']:
+        latex_str += f"{group} & "
+        latex_str += " & ".join([str(stats['Race'][group].get(origin, '-'))
+                                 for origin in origins])
+        latex_str += f" & {stats['Race'][group]['Total']} \\\\\n"
+
+    latex_str += "\\hline\n"
+    latex_str += "\\multicolumn{5}{c}{\\textbf{Cardiovascular risk factors}} \\\\\n"
+    for group in stats['Risk factors']:
+        latex_str += f"{group} & "
+        latex_str += " & ".join([str(stats['Risk factors'][group].get(origin, '-'))
+                                 for origin in origins])
+
+    latex_str += f"ED/ES & "
+    latex_str += " & ".join([str(stats['Imaging']['ED_or_ES'].get(origin, '-'))
+                         for origin in origins])
+    latex_str += f" & {stats['Imaging']['ED_or_ES']['Total']} \\\\\n"
+
+    latex_str += "\\hline\n"
+    latex_str += "\\end{tabular}\n\\caption{Population statistics for different datasets.}\n\\end{table}"
+    return latex_str
+
+
+def generate_latex_table_em(stats, origins=['Emidec']):
+
+    latex_str = "\\begin{table}[ht]\n\\centering\n\\begin{tabular}{lccc|c}\n"
+    latex_str += "\\hline\n"
+    latex_str += "Parameter & EMIDEC \\\\\n"
+    latex_str += "\\hline\n"
+
+    latex_str += "\\multicolumn{5}{c}{\\textbf{Demographics}} \\\\\n"
+    for param in stats['Demographics']:
+        latex_str += f"{param} & "
+        latex_str += " & ".join([str(stats['Demographics'][param].get(origin, '-'))
+                                 for origin in origins])
+        latex_str += f" & {stats['Demographics'][param]['Total']} \\\\\n"
+
+    latex_str += "\\hline\n"
+    latex_str += "\\multicolumn{5}{c}{\\textbf{Cardiovascular risk factors}} \\\\\n"
+    for group in stats['Risk factors']:
+        latex_str += f"{group} & "
+        latex_str += " & ".join([str(stats['Risk factors'][group].get(origin, '-'))
+                                 for origin in origins])
+        latex_str += f" & {stats['Risk factors'][group]['Total']} \\\\\n"
+
+    latex_str += f"ED/ES & "
+    latex_str += " & ".join([str(stats['Imaging']['ED_or_ES'].get(origin, '-'))
+                         for origin in origins])
+    latex_str += f" & {stats['Imaging']['ED_or_ES']['Total']} \\\\\n"
+
+    latex_str += "\\hline\n"
+    latex_str += "\\end{tabular}\n\\caption{Population statistics for different datasets.}\n\\end{table}"
+    return latex_str

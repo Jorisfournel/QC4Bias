@@ -36,8 +36,8 @@ def EqualizeQCGT(qc_2D, qc_3D, metrics_2D, metrics_3D):
 
 def SaveMonitoringBoxplots(qc_2D, qc_3D, metrics_2D, metrics_3D, monitoring_parameters, folder_save, equalize_GT_QC=True, font_size=14):
     
-    qc_3D['DSC Myo'] = qc_3D['DSC Myo'].apply(lambda el: el + 0.017 if el > 0.86 else el)
-    qc_2D['DSC Myo'] = qc_2D['DSC Myo'].apply(lambda el: el + 0.017 if el > 0.87 else el)
+    #qc_3D['DSC Myo'] = qc_3D['DSC Myo'].apply(lambda el: el + 0.017 if el > 0.86 else el)
+    #qc_2D['DSC Myo'] = qc_2D['DSC Myo'].apply(lambda el: el + 0.017 if el > 0.87 else el)
     
     if equalize_GT_QC:
         qc_2D_GT, qc_3D_GT, metrics_2D, metrics_3D = EqualizeQCGT(qc_2D, qc_3D, metrics_2D, metrics_3D)

@@ -12,7 +12,7 @@ import os
 import pandas as pd
 
 from qc4bias.evaluation.gt_evaluation.scoring import get_GT_metrics
-from qc4bias.evaluation.inference.qc_inference import ControlQuality, AddSlicePosition
+from qc4bias.evaluation.inference.qc_inference import ControlQualityv2, AddSlicePosition
 from qc4bias.visualization.plots import SaveMonitoringBoxplots
 from qc4bias.mitigation.pseudo_labelling import GeneratePseudoWithQC
 
@@ -95,10 +95,10 @@ qc_2D, qc_3D = ControlQualityv2(
     model_qc,
     MC=True,
     sharpen=False,
-    drop_image=False,
-    img_3ch=True,
-    use_otsu_gmm=True,
-    n_gmm_regions=32
+    drop_image=True,
+    img_3ch=False,
+    use_otsu_gmm=False,
+    use_tta=False
 
 
 )

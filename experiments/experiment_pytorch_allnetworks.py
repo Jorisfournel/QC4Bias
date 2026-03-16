@@ -76,7 +76,7 @@ segmentation_parameters = {
     "classes_names": ["BG", "Myo", "Tra", "Cav", "MP"],
     "n_classes": 5,
     "batch_size": 15,
-    "n_epochs_basis": 200,
+    "n_epochs_basis": 600,
     "adapt_num_epochs": False,
 }
 

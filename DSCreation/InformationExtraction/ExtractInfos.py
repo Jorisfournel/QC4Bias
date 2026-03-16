@@ -35,16 +35,32 @@ def ExtractInfosACDC(root_acdc):
                                     'Data_Format_Origin', 'Time_4DNifti', 'ED_or_ES', 'Has_Mask', 'Machine', 'Pathological_Group',
                                     'Age', 'Sex', 'Weight', 'Height', 'Race', 'Number_Slices'])
      
+    # Load fields info
+    acdc_fields = pd.read_csv(os.path.join(root_acdc, 'Base_100_Magnet.txt'), sep='\t').dropna()
+
+
+    # Load demographic infos
+    meta_acdc = pd.read_excel(os.path.join(root_acdc, 'MICCAI_Poids_Taille_VOK.xlsx')).dropna()
+    meta_acdc.loc[(meta_acdc['Sexe (H/F)'] == 'H'), 'Sexe (H/F)'] = 'M'
+    meta_acdc.loc[(meta_acdc['Maqgnetic field'] == 1.5), 'Maqgnetic field'] = 'Siemens 1.5T'
+    meta_acdc.loc[(meta_acdc['Maqgnetic field'] == 3), 'Maqgnetic field'] = 'Siemens 3T'
+    meta_acdc.sort_values('Code MICCAI')
+
     # We load the folder path of every patient
     sujets = []
 
     for filename in iglob(root_acdc + '**/patient*/', recursive=True): 
         sujets.append(filename) 
     
+    sujets_test, sujets_train = natsorted(sujets)[:50], natsorted(sujets)[50:]
+    sujets_ordered = sujets_train + sujets_test
+
     # We loop over the folder paths, collect infos from cfg file and create one line for ED and another for ES    
-    for folder_patient in sujets:
+    for n, folder_patient in enumerate(sujets_ordered):
+       
         
-        
+        sex, age, machine = meta_acdc.iloc[n][['Sexe (H/F)', 'Age', 'Maqgnetic field']]
+
         name = folder_patient.split('/')[-2]
         files = glob(folder_patient + '*')
         cfg = [f for f in files if '.cfg' in f][0]
@@ -66,8 +82,8 @@ def ExtractInfosACDC(root_acdc):
               
                            
               df_infos = df_infos.append({'Patient_Name': name + '_' + time, 'DS_Origin': 'ACDC', 'Path_Image_Origin': path_vol, 'ED_or_ES': time,
-                             'Path_Mask_Origin': path_gt, 'Data_Format_Origin': '3DNifti', 'Has_Mask': 'GT', 'Machine': 'Siemens 1.5T or 3T','Pathological_Group': cfg['Group'],
-                             'Height': cfg['Height'], 'Weight': cfg['Weight']}, ignore_index=True)
+                             'Path_Mask_Origin': path_gt, 'Data_Format_Origin': '3DNifti', 'Has_Mask': 'GT', 'Machine': machine,'Pathological_Group': cfg['Group'],
+                             'Height': cfg['Height'], 'Weight': cfg['Weight'], 'Sex': sex, 'Age': age}, ignore_index=True)
                              
     return df_infos
    
@@ -367,3 +383,56 @@ def ExtractInfosAPHM(root_aphm):
                 }, ignore_index=True)
         
     return df_infos
+
+
+def ExtractInfosEmidec(root_emidec):
+
+    files_info = natsorted(glob(root_emidec + '*.txt'))[:-1]
+
+    # Créer un DataFrame vide avec les colonnes désirées
+    df_infos = pd.DataFrame(columns=['Patient_Name', 'DS_Origin', 'Path_Image_Origin', 'Path_Mask_Origin', 
+                                     'Data_Format_Origin', 'ED_or_ES', 'Has_Mask', 'Machine', 
+                                     'Pathological_Group', 'Age', 'Sex', 'Weight', 'Height', 
+                                     'Race', 'Number_Slices'])
+
+   
+
+    for file in files_info:
+
+        df = pd.read_csv(file, sep=':', encoding='unicode_escape')
+        df.index = [col.replace("\xa0", "") for col in list(df.index)]
+        df.index = [col[:-1] if col[-1] == ' ' else col for col in list(df.index)]
+        name = df.columns[0].replace(' ', '_')
+
+        contour_folder, image_folder = os.path.join(root_emidec, name, 'Contours'), os.path.join(root_emidec, name, 'Images')
+        image_path = os.path.join(image_folder, next(os.walk(image_folder))[2][0])
+        contour_path = os.path.join(contour_folder, next(os.walk(contour_folder))[2][0])
+        
+        row = {'Patient_Name': name,
+                    'DS_Origin': 'Emidec',
+                    'Path_Image_Origin': image_path,
+                    'Path_Mask_Origin': contour_path,
+                    'Data_Format_Origin': 'Nifti3D',
+                    'ED_or_ES': '',
+                    'Has_Mask': 'GT',
+                    'Machine': 'Siemens 1.5T or 3T',
+                    'Pathological_Group': 'Sick' if 'P' in name else 'Healthy',  # Pas d'information sur les pathologies dans l'exemple donné
+                    'Age': df.loc['Age'].values[0].replace(' ', ''),
+                    'Sex': df.loc['Sex'].values[0].replace(' ', ''),
+                    'Weight': '', 
+                    'Height': ''
+                }
+        df = df.T
+        
+        df = df.drop(['Age', 'Sex'], axis=1)
+        row = pd.DataFrame([row])
+        row.index = [name]
+        df.index = [name]
+        
+        df = pd.concat([df, row], axis=1)
+        df_infos = pd.concat([df_infos, df])
+    
+    df_infos['Tobacco'] = df_infos['Tobacco'].astype(str)
+
+    return df_infos
+     

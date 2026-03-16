@@ -13,8 +13,10 @@
 **/Weights/
 weights/
 Test_Dataset_Final/
+Notebooks/
 checkpoints/
 saved_models/
+Manuscript/
 Papiers/
 scripts/
 ignore/

@@ -4,7 +4,10 @@ import cv2
 from natsort import natsorted
 from glob import glob
 import numpy as np
-             
+from skimage import filters
+from scipy.ndimage import median_filter, grey_closing
+from tqdm import tqdm
+
 from qc4bias.evaluation.generator.generator import create_x_qc, one_hot#, resize_volume
 from qc4bias.evaluation.models.qc_resnet import get_QC_resnet #TODO verifier poids au bon endroit
 from qc4bias.evaluation.models.qc_unet_uk import get_QC_unet
@@ -415,30 +418,123 @@ def clipped_zoom(img, zoom_factor, sharpen=False, **kwargs):
         out = cv2.filter2D(src=out, ddepth=-1, kernel=kernel)
     return out
 
+DENOISE_SIGMA = 3
+CLOSING_RADIUS = 2
+MEDIAN_SIZE    = 1
 
-def _otsu_mask(img_gray: np.ndarray, n_regions: int = 8) -> np.ndarray:
+def _otsu_mask(img_gray: np.ndarray, n_regions: int) -> np.ndarray:
     """
-    Masque multi-niveaux par seuillage quantile sur une image [0, 1].
-    Retourne un masque uint8 (H, W) avec des labels 0..n_regions.
-    Utilisé comme substitut sans GT pour SynthGMMAugment à l'inférence.
+    Débruite (σ=DENOISE_SIGMA), seuille par quantiles, grey_closing + médian.
+    Retourne labels 1-indexés (1..n_classes).
     """
-    img_u8 = (img_gray * 255).clip(0, 255).astype(np.uint8)
-    thresholds = np.percentile(img_u8, np.linspace(0, 100, n_regions + 1)[1:-1])
-    return np.digitize(img_u8, thresholds.astype(np.uint8)).astype(np.uint8)
+    g      = filters.gaussian(img_gray, sigma=DENOISE_SIGMA)
+    percs  = np.linspace(0, 100, n_regions + 1)[1:-1]
+    thr    = np.percentile(g, percs)
+    labels = np.digitize(g, thr)
+    labels = grey_closing(labels, size=2 * CLOSING_RADIUS + 1)
+    labels = median_filter(labels, size=MEDIAN_SIZE) + 1
+    return labels.astype(np.uint8)
+
+
+# def _otsu_mask(img_gray: np.ndarray, n_regions: int = 8) -> np.ndarray:
+#     """
+#     Masque multi-niveaux par seuillage quantile sur une image [0, 1].
+#     Retourne un masque uint8 (H, W) avec des labels 0..n_regions.
+#     Utilisé comme substitut sans GT pour SynthGMMAugment à l'inférence.
+#     """
+    
+#     DENOISE_SIGMA = 3
+#     CLOSING_RADIUS = 2
+#     MEDIAN_SIZE    = 1
+#     img_u8 = (img_gray * 255).clip(0, 255).astype(np.uint8)
+#     thresholds = np.percentile(img_u8, np.linspace(0, 100, n_regions + 1)[1:-1])
+#     return np.digitize(img_u8, thresholds.astype(np.uint8)).astype(np.uint8)
+
+
+def _tta_augmentations(input_2d: np.ndarray) -> list:
+    """
+    Génère augmentations TTA : flips H/V, rotations, crops.
+    Retourne liste de (augmented_input, aug_type) pour suivi.
+
+    Args:
+        input_2d: (128, 128, C) - slice unique
+
+    Returns:
+        List[(np.ndarray, str)] - chaque ndarray est (128, 128, C)
+    """
+    augmentations = [("original", input_2d)]
+
+    # Flips
+    augmentations.append(("flip_h", np.fliplr(input_2d)))
+    augmentations.append(("flip_v", np.flipud(input_2d)))
+
+    # Rotations (90, 180, 270)
+    for k in [1, 2, 3]:
+        augmentations.append((f"rot_{k*90}", np.rot90(input_2d, k)))
+
+    # Crops: avant (haut) et arrière (bas), 10% réduction puis resize back to 128x128
+    crop_size = int(128 * 0.9)
+    pad_size = (128 - crop_size) // 2
+
+    # Crop haut
+    cropped_top = input_2d[pad_size:pad_size+crop_size, :, :]
+    cropped_top_resized = np.stack([
+        cv2.resize(cropped_top[:, :, c], (128, 128), interpolation=cv2.INTER_LINEAR)
+        for c in range(input_2d.shape[2])
+    ], axis=2)
+    augmentations.append(("crop_top", cropped_top_resized))
+
+    # Crop bas
+    cropped_bottom = input_2d[128-pad_size-crop_size:128-pad_size, :, :]
+    cropped_bottom_resized = np.stack([
+        cv2.resize(cropped_bottom[:, :, c], (128, 128), interpolation=cv2.INTER_LINEAR)
+        for c in range(input_2d.shape[2])
+    ], axis=2)
+    augmentations.append(("crop_bottom", cropped_bottom_resized))
+
+    return augmentations
+
+
+def _reverse_tta_transform(pred: np.ndarray, aug_type: str, n_classes: int) -> np.ndarray:
+    """
+    Inverse les transformations TTA pour ramener la prédiction à l'espace original.
+
+    Args:
+        pred: (n_classes,) - prédiction augmentée
+        aug_type: type d'augmentation appliquée
+        n_classes: nombre de classes
+
+    Returns:
+        (n_classes,) - prédiction inversée (pas de changement pour DSC/MVSF scalaires)
+    """
+    # Pour les métriques scalaires (DSC, MVSF), pas d'inversion nécessaire
+    # Car elles ne dépendent pas de la géométrie spatiale
+    return pred
 
 
 def ControlQualityv2(df_experiment, path_folder_results, suffix_save, model_qc,
                      MC=True, sharpen=True, drop_image=False, img_3ch=False,
                      batch_size=64, use_otsu_gmm=False, n_gmm_regions=8,
-                     synth_gmm_cfg: dict | None = None, ratio=0):
+                     synth_gmm_cfg: dict | None = None, ratio=0, use_tta=False,
+                     tta_config: dict | None = None):
     """
-    Version batched de ControlQuality.
+    Version batched de ControlQuality avec TTA optionnel.
 
     Différences vs ControlQuality :
       - Passe 1 : collecte tous les inputs (images + masques) sans appeler le réseau
       - Prédiction unique en batch sur l'ensemble des slices
       - Passe 2 : reconstruction des scores 2D/3D depuis le batch de sorties
       - Remplacement de _append() par accumulation en liste → DataFrame en fin de boucle
+
+    Args:
+      use_tta (bool): Activer Test-Time Augmentation (flips, rotations, crops)
+      tta_config (dict): Configuration TTA (réservé pour futures options)
+
+    TTA applique :
+      - Original + flips (H/V)
+      - Rotations (90°, 180°, 270°)
+      - Crops (10% réduction haut/bas)
+      Moyenne des prédictions sur tous les variants.
     """
     n_classes = 3 if MC else 5
 
@@ -532,19 +628,72 @@ def ControlQualityv2(df_experiment, path_folder_results, suffix_save, model_qc,
     if not all_inputs:
         return pd.DataFrame(), pd.DataFrame()
 
-    # ── Prédiction en batch ──────────────────────────────────────────────────
+    # ── Prédiction en batch (avec TTA optionnel) ──────────────────────────────
     X_all = np.stack(all_inputs, axis=0)   # (N, 128, 128, n_classes+1)
     x_all = np.stack(all_x,     axis=0)   # (N, n_classes)
 
-    raw = model_qc.predict(X_all, batch_size=batch_size, verbose=1)
-    # Normaliser la sortie : (N, 1, 1, 2*n_classes) → (N, 2*n_classes)
-    if raw.ndim == 4:
-        raw = raw[:, 0, 0, :]
-    elif raw.ndim == 2:
-        pass  # resnet : déjà (N, 2*n_classes)
+    if use_tta:
+        # TTA : batcher PLUSIEURS slices avec leurs augmentations
+        print(f"Test-Time Augmentation activé — {len(X_all)} slices × 8 augmentations")
+        dsc_all_tta = []
+        mvsf_all_tta = []
 
-    dsc_all  = raw[:, :n_classes]                    # (N, n_classes)
-    mvsf_all = ((raw[:, n_classes:] * 2) - 1) * 2   # (N, n_classes)
+        # Grouper les slices par batch TTA (ex: 10 slices → 80 augmentations/prédiction)
+        tta_slice_batch = 10  # slices par batch TTA
+
+        for batch_start in tqdm(range(0, len(X_all), tta_slice_batch), desc="TTA Inference"):
+            batch_end = min(batch_start + tta_slice_batch, len(X_all))
+
+            # Accumuler toutes les augmentations de ce batch
+            all_aug_inputs = []   # liste des inputs augmentés
+            aug_metadata = []     # [(slice_idx, aug_type), ...]
+
+            for i in range(batch_start, batch_end):
+                augs = _tta_augmentations(X_all[i])
+                for aug_type, aug_input in augs:
+                    all_aug_inputs.append(aug_input)
+                    aug_metadata.append((i - batch_start, aug_type))
+
+            # Prédire TOUTES les augmentations en un seul batch
+            aug_batch_large = np.stack(all_aug_inputs, axis=0)
+            raw_batch_large = model_qc.predict(aug_batch_large, batch_size=batch_size, verbose=0)
+
+            # Normaliser
+            if raw_batch_large.ndim == 4:
+                raw_batch_large = raw_batch_large[:, 0, 0, :]
+            elif raw_batch_large.ndim != 2:
+                raw_batch_large = raw_batch_large.reshape(raw_batch_large.shape[0], -1)
+
+            # Traiter par slice : moyenner les 8 augmentations
+            for local_i in range(batch_end - batch_start):
+                raw_preds = []
+                # Extraire les 8 prédictions de cette slice
+                for j, (meta_i, aug_type) in enumerate(aug_metadata):
+                    if meta_i == local_i:
+                        raw_pred = raw_batch_large[j]
+                        raw_pred = _reverse_tta_transform(raw_pred, aug_type, n_classes)
+                        raw_preds.append(raw_pred)
+
+                # Moyenner sur les 8 augmentations
+                raw_mean = np.mean(raw_preds, axis=0)
+                dsc_all_tta.append(raw_mean[:n_classes])
+                mvsf_all_tta.append(raw_mean[n_classes:])
+
+        dsc_all = np.stack(dsc_all_tta, axis=0)              # (N, n_classes)
+        mvsf_all = np.stack(mvsf_all_tta, axis=0)            # (N, n_classes)
+        mvsf_all = ((mvsf_all * 2) - 1) * 2
+        print(f"TTA complété")
+
+    else:
+        raw = model_qc.predict(X_all, batch_size=batch_size, verbose=1)
+        # Normaliser la sortie : (N, 1, 1, 2*n_classes) → (N, 2*n_classes)
+        if raw.ndim == 4:
+            raw = raw[:, 0, 0, :]
+        elif raw.ndim == 2:
+            pass  # resnet : déjà (N, 2*n_classes)
+
+        dsc_all  = raw[:, :n_classes]                    # (N, n_classes)
+        mvsf_all = ((raw[:, n_classes:] * 2) - 1) * 2   # (N, n_classes)
 
     # ── Passe 2 : reconstruction 2D et 3D ────────────────────────────────────
     rows_2D, rows_3D = [], []

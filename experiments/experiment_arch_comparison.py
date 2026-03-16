@@ -39,7 +39,13 @@ from qc4bias.integration.define_xp_ds import extract_experience_subsets
 # CONFIGURATION COMMUNE
 # ═══════════════════════════════════════════════════════════════════════════════
 
-os.environ['CUDA_VISIBLE_DEVICES'] = "1"
+os.environ['CUDA_VISIBLE_DEVICES'] = "0"
+
+import tensorflow as tf
+gpus = tf.config.list_physical_devices('GPU')
+if gpus:
+    for gpu in gpus:
+        tf.config.experimental.set_memory_growth(gpu, True)
 
 # ── Dataset ──
 root_df_final = "Test_Dataset_Final/"
@@ -136,7 +142,7 @@ model_qc = get_QC_unet(
     k=45,
     weights_path=os.path.join(
         os.path.dirname(__file__), "..",
-        "UK_QC/poids/", "model_dc_2D_UO_ultbal_1Do.hdf5",
+        "Evaluation_3", "Weights", "model_dc_2D_UO_ultbal_1Do.hdf5",
     ),
 )
 print("Modèle QC chargé.")
