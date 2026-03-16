@@ -64,7 +64,9 @@
       "Bash(source /home/jorfo/miniconda3/etc/profile.d/conda.sh)",
       "Bash(ls /home/jorfo/anaconda*/envs/)",
       "Bash(source /home/jorfo/miniforge3/etc/profile.d/conda.sh)",
-      "WebSearch"
+      "WebSearch",
+      "WebFetch(domain:ieeexplore.ieee.org)",
+      "WebFetch(domain:www.kclmmag.org)"
     ],
     "additionalDirectories": [
       "/home/jorfo/Documents/Codage/Jupyter_Clean/QC4Bias/$dir"

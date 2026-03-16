@@ -47,7 +47,6 @@ random.shuffle(names_unique)
 
 names_unique_noACDC = [name for name in names_unique if 'patient' not in name]
 
-
 names_test = names_unique_noACDC[:35]
 names_train = [name for name in names_unique if name not in names_test]
 
@@ -58,7 +57,6 @@ df_test = df_test.reset_index()
 
 df_3D_train = pd.read_csv('df_train_3DQC.csv')
 df_3D_test = pd.read_csv('df_test_3DQC.csv')
-
 
 img_shape = (128,128,4)
 epochs = 160
