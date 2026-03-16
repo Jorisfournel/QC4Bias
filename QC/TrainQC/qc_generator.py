@@ -36,7 +36,7 @@ import random
 import numpy as np
 import cv2
 import pandas as pd
-from scipy.ndimage import gaussian_filter, map_coordinates
+from scipy.ndimage import gaussian_filter
 import tensorflow as tf
 
 # SynthGMM (optionnel — chemin relatif au package installé ou au repo)
@@ -64,12 +64,18 @@ def detect_format(df: pd.DataFrame) -> str:
 def _load_new(row: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     """
     Charge depuis le nouveau format (image_path, pred_path).
+    Supporte les images 8-bit RGB (images_3ch) et 16-bit grayscale (images_ada).
     Retourne : img (H,W) float32 [0,1], mask (H,W) uint8
     """
-    img_bgr = cv2.imread(row['image_path'], cv2.IMREAD_COLOR)
-    if img_bgr is None:
+    img_raw = cv2.imread(row['image_path'], cv2.IMREAD_UNCHANGED)
+    if img_raw is None:
         raise FileNotFoundError(row['image_path'])
-    img = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+    if img_raw.dtype == np.uint16:
+        img = img_raw.astype(np.float32) / 65535.0
+    elif img_raw.ndim == 3:
+        img = cv2.cvtColor(img_raw, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+    else:
+        img = img_raw.astype(np.float32) / 255.0
 
     mask = cv2.imread(row['pred_path'], cv2.IMREAD_GRAYSCALE)
     if mask is None:
@@ -147,128 +153,20 @@ def _bias_field(img: np.ndarray, magnitude: float = 0.4) -> np.ndarray:
             field += np.random.uniform(-amp, amp) * (xx ** deg_i) * (yy ** deg_j)
 
     # ── Composante gaussienne (variation locale) — optionnelle ────────────
-    if random.random() < 0.6:
+    if random.random() < 0.8:
         noise = np.random.randn(H, W).astype(np.float32)
-        sigma = random.uniform(15.0, 55.0)
+        sigma = random.uniform(10.0, 40.0)
         smooth = gaussian_filter(noise, sigma=sigma)
-        smooth = smooth / (smooth.std() + 1e-8) * (magnitude * 0.4)
+        smooth = smooth / (smooth.std() + 1e-8) * (magnitude * 0.8)
         field += smooth
 
     # Champ multiplicatif strictement positif
-    field = np.clip(field, 0.2, 3.0)
+    field = np.clip(field, 0.05, 5.0)
     return np.clip(img * field, 0.0, 1.0)
 
 
-def _gamma_correction(img: np.ndarray,
-                      gamma_range: tuple = (0.5, 2.0)) -> np.ndarray:
-    """Correction gamma aléatoire — simule les différences de contraste scanner."""
-    gamma = random.uniform(*gamma_range)
-    return np.power(np.clip(img, 1e-6, 1.0), gamma).astype(np.float32)
-
-
-def _gaussian_noise(img: np.ndarray,
-                    sigma_max: float = 0.03) -> np.ndarray:
-    """Bruit gaussien additif — simule le bruit électronique du récepteur."""
-    sigma = random.uniform(0.0, sigma_max)
-    noise = np.random.randn(*img.shape).astype(np.float32) * sigma
-    return np.clip(img + noise, 0.0, 1.0)
-
-
-def _intensity_shift_scale(img: np.ndarray,
-                            shift_range: tuple = (-0.10, 0.10),
-                            scale_range: tuple = (0.80, 1.20)) -> np.ndarray:
-    """Décalage et échelle globaux d'intensité."""
-    shift = random.uniform(*shift_range)
-    scale = random.uniform(*scale_range)
-    return np.clip(img * scale + shift, 0.0, 1.0).astype(np.float32)
-
-
-def _gaussian_blur(img: np.ndarray,
-                   sigma_max: float = 1.0) -> np.ndarray:
-    """Flou gaussien léger — simule l'effet de volume partiel."""
-    sigma = random.uniform(0.0, sigma_max)
-    if sigma < 0.1:
-        return img
-    return gaussian_filter(img, sigma=sigma).astype(np.float32)
-
-
-def _motion_blur(img: np.ndarray,
-                 max_length: int = 7) -> np.ndarray:
-    """
-    Flou de mouvement directionnel — simule les artéfacts cardiaques.
-    Noyau linéaire aléatoire de longueur 3–max_length.
-    """
-    length = random.choice(range(3, max_length + 1, 2))  # impair
-    angle  = random.uniform(0.0, 180.0)
-    kernel = np.zeros((length, length), dtype=np.float32)
-    kernel[length // 2, :] = 1.0
-    center = (length // 2, length // 2)
-    M      = cv2.getRotationMatrix2D(center, angle, 1.0)
-    kernel = cv2.warpAffine(kernel, M, (length, length))
-    kernel /= kernel.sum() + 1e-8
-    return cv2.filter2D(img, -1, kernel).astype(np.float32)
-
-
-def apply_intensity_augmentation(img: np.ndarray) -> np.ndarray:
-    """
-    Pipeline d'augmentation d'intensité complet.
-    Chaque transformation est appliquée indépendamment avec sa probabilité.
-    """
-    # Bias field (critique pour multi-scanner)
-    if random.random() < 0.70:
-        mag = random.uniform(0.15, 0.45)
-        img = _bias_field(img, magnitude=mag)
-
-    # Gamma (contraste)
-    if random.random() < 0.60:
-        img = _gamma_correction(img, gamma_range=(0.5, 2.0))
-
-    # Décalage/échelle global
-    if random.random() < 0.50:
-        img = _intensity_shift_scale(img)
-
-    # Bruit
-    if random.random() < 0.40:
-        img = _gaussian_noise(img, sigma_max=0.03)
-
-    # Flou gaussien
-    if random.random() < 0.30:
-        img = _gaussian_blur(img, sigma_max=1.0)
-
-    # Flou de mouvement
-    if random.random() < 0.20:
-        img = _motion_blur(img, max_length=7)
-
-    return img
-
 
 # ── Augmentation géométrique ──────────────────────────────────────────────────
-
-def _elastic_transform(img: np.ndarray, mask: np.ndarray,
-                       alpha_range: tuple = (5.0, 15.0),
-                       sigma_range: tuple = (2.0, 4.0)) -> tuple:
-    """
-    Déformation élastique (Simard et al. 2003).
-    Appliquée à l'image (bilinéaire) et au masque (plus proche voisin).
-    """
-    H, W = img.shape
-    alpha = random.uniform(*alpha_range)
-    sigma = random.uniform(*sigma_range)
-
-    dx = gaussian_filter(np.random.randn(H, W), sigma) * alpha
-    dy = gaussian_filter(np.random.randn(H, W), sigma) * alpha
-
-    grid_y, grid_x = np.mgrid[0:H, 0:W]
-    src_y = np.clip(grid_y + dy, 0, H - 1)
-    src_x = np.clip(grid_x + dx, 0, W - 1)
-
-    img_aug  = map_coordinates(img,  [src_y.ravel(), src_x.ravel()],
-                                order=1).reshape(H, W).astype(np.float32)
-    mask_aug = map_coordinates(mask.astype(np.float32),
-                                [src_y.ravel(), src_x.ravel()],
-                                order=0).reshape(H, W).astype(np.uint8)
-    return img_aug, mask_aug
-
 
 def apply_geometric_augmentation(
     img: np.ndarray,
@@ -277,19 +175,12 @@ def apply_geometric_augmentation(
     dsc_min_for_crop: float = 0.3,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    Augmentation géométrique sur image et masque simultanément.
-
-    Note : flip et rotation ne modifient pas le DSC (invariance géométrique).
-    Le crop est restreint aux prédictions de qualité ≥ dsc_min_for_crop pour
-    éviter l'incohérence label/image après recadrage.
-
-    Parameters
-    ----------
-    img           : (H, W) float32
-    mask          : (H, W) uint8
-    dc_primary    : DSC de la classe principale (pour conditionner le crop)
-    dsc_min_for_crop : seuil DSC au-dessus duquel le crop est autorisé
+    Flip, rotation, scale, crop — sans déformation élastique.
+    Toutes les transformations géométriques sont conditionnées au DSC minimum.
     """
+    if dc_primary < dsc_min_for_crop:
+        return img, mask
+
     H, W = img.shape
 
     # 1. Flip horizontal
@@ -313,7 +204,7 @@ def apply_geometric_augmentation(
                                flags=cv2.INTER_NEAREST,
                                borderMode=cv2.BORDER_REFLECT_101)
 
-    # 4. Affine (scale 0.9–1.1)
+    # 4. Scale 0.9–1.1
     if random.random() < 0.5:
         scale = random.uniform(0.9, 1.1)
         M     = cv2.getRotationMatrix2D((W / 2, H / 2), 0.0, scale)
@@ -324,8 +215,8 @@ def apply_geometric_augmentation(
                                flags=cv2.INTER_NEAREST,
                                borderMode=cv2.BORDER_REFLECT_101)
 
-    # 5. Crop 10% → resize (conditionné au DSC)
-    if random.random() < 0.3 and dc_primary >= dsc_min_for_crop:
+    # 5. Crop 10% → resize
+    if random.random() < 0.3:
         frac = random.uniform(0.0, 0.10)
         d    = int(frac * H)
         if d > 0:
@@ -336,11 +227,18 @@ def apply_geometric_augmentation(
             img  = cv2.resize(img[y0:y1, x0:x1],  (W, H), interpolation=cv2.INTER_LINEAR)
             mask = cv2.resize(mask[y0:y1, x0:x1], (W, H), interpolation=cv2.INTER_NEAREST)
 
-    # 6. Déformation élastique légère
-    if random.random() < 0.30:
-        img, mask = _elastic_transform(img, mask)
-
     return img, mask
+
+
+def apply_intensity_augmentation(img: np.ndarray) -> np.ndarray:
+    """
+    Augmentation d'intensité : bias field uniquement (ajout par rapport au script original).
+    """
+    if random.random() < 0.80:
+        mag = random.uniform(0.4, 1.2)
+        img = _bias_field(img, magnitude=mag)
+    return img
+
 
 
 # ── Générateur Keras ──────────────────────────────────────────────────────────
@@ -393,10 +291,6 @@ class QCGenerator(tf.keras.utils.Sequence):
         self.data_root        = data_root
         self.fmt              = detect_format(df)
 
-        # Indice de la classe primaire pour conditionner le crop
-        # (classe 1 = Myo dans le nouveau format, classe 1 dans l'ancien)
-        self._dc_primary_col = 'dc_class1'
-
         # SynthGMM : remplace l'IRM par une image synthétique
         cfg = synth_gmm_cfg or {}
         if cfg.get('enabled', False):
@@ -430,10 +324,10 @@ class QCGenerator(tf.keras.utils.Sequence):
                 continue   # ligne corrompue → skip silencieux
 
             mask = np.clip(mask, 0, self.n_classes - 1)
-            dc_primary = float(row.get(self._dc_primary_col, 1.0) or 1.0)
+            dc_primary = float(row.get('dc_class1', 1.0) or 1.0)
 
             # ── Augmentation géométrique ──────────────────────────────────
-            if self.augment and dc_primary >= self.dsc_min_for_crop:
+            if self.augment:
                 img, mask = apply_geometric_augmentation(
                     img, mask,
                     dc_primary=dc_primary,
@@ -443,6 +337,7 @@ class QCGenerator(tf.keras.utils.Sequence):
             # ── SynthGMM : remplace l'IRM par une image synthétique ───────
             # Utilise le masque GT+Otsu (16 régions) si disponible via
             # gt_otsu_path, sinon repli sur le masque de prédiction.
+            
             if self._synth_gmm is not None and random.random() < self._p_synth_gmm:
                 gt_otsu_path = row.get('gt_otsu_path', None)
                 if gt_otsu_path and os.path.exists(str(gt_otsu_path)):
