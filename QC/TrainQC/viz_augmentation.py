@@ -1,13 +1,13 @@
 """
-Visualisation des entrées du générateur QC avec augmentation activée.
+Visualization of QC generator inputs with augmentation enabled.
 
-Pour chaque sample sélectionné, affiche une grille :
-  - colonne 0 : image brute (sans augment)
-  - colonnes 1-4 : 4 versions augmentées différentes
-  - rangée du haut : canal image (img)
-  - rangée du bas : masque de prédiction (pred, classe en couleur)
+For each selected sample, displays a grid:
+  - column 0: raw image (no augmentation)
+  - columns 1-4: 4 different augmented versions
+  - top row: image channel (img)
+  - bottom row: prediction mask (pred, class in color)
 
-Usage :
+Usage:
     python viz_augmentation.py
     python viz_augmentation.py --n_samples 6 --n_aug 5 --dsc_range 0.0 0.5
     python viz_augmentation.py --df path/to/custom.csv
@@ -25,27 +25,27 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 
-# ── Ajouter qc_generator au path ─────────────────────────────────────────────
+# ── Add qc_generator to path ─────────────────────────────────────────────────
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
-from qc_generator import (
+from QC.TrainQC.qc_generator_2D import (
     _load_new, _load_old, detect_format,
     apply_intensity_augmentation, apply_geometric_augmentation,
     SynthGMMAugment,
 )
 
-# ── Couleurs pour les classes du masque ──────────────────────────────────────
+# ── Colors for mask classes ──────────────────────────────────────────────────
 _CMAP_MASK = np.array([
-    [0,   0,   0  ],   # 0 BG       — noir
-    [255, 80,  80 ],   # 1 Myo      — rouge
-    [80,  180, 255],   # 2 Tra/Cav  — bleu
-    [80,  255, 120],   # 3 classe 3 — vert
-    [255, 200, 0  ],   # 4 classe 4 — jaune
+    [0,   0,   0  ],   # 0 BG       — black
+    [255, 80,  80 ],   # 1 Myo      — red
+    [80,  180, 255],   # 2 Tra/Cav  — blue
+    [80,  255, 120],   # 3 class 3  — green
+    [255, 200, 0  ],   # 4 class 4  — yellow
 ], dtype=np.uint8)
 
 
 def colorize_mask(mask: np.ndarray, n_classes: int = 3) -> np.ndarray:
-    """Masque (H,W) uint8 → RGB (H,W,3)."""
+    """Mask (H,W) uint8 -> RGB (H,W,3)."""
     mask = np.clip(mask, 0, n_classes - 1)
     rgb = _CMAP_MASK[mask]
     return rgb
@@ -53,7 +53,7 @@ def colorize_mask(mask: np.ndarray, n_classes: int = 3) -> np.ndarray:
 
 def augment_once(img: np.ndarray, mask: np.ndarray,
                  dc_primary: float, p_zero: float) -> tuple:
-    """Retourne (img_aug, mask_aug) après une passe d'augmentation complète."""
+    """Returns (img_aug, mask_aug) after a full augmentation pass."""
     img_a, mask_a = apply_geometric_augmentation(
         img.copy(), mask.copy(), dc_primary=dc_primary
     )
@@ -77,20 +77,20 @@ def make_figure(df: pd.DataFrame, n_samples: int, n_aug: int,
 
     fmt = detect_format(df)
 
-    # Filtrer sur la plage DSC
+    # Filter on DSC range
     dsc_col = 'dc_class1'
     if dsc_col in df.columns:
         df = df[(df[dsc_col] >= dsc_range[0]) & (df[dsc_col] <= dsc_range[1])]
 
     if len(df) == 0:
-        print(f"[ERREUR] Aucune ligne dans la plage DSC {dsc_range}")
+        print(f"[ERROR] No rows in DSC range {dsc_range}")
         sys.exit(1)
 
-    # Sélection aléatoire de n_samples lignes
+    # Random selection of n_samples rows
     rows = df.sample(min(n_samples, len(df)), random_state=random.randint(0, 9999))
 
-    n_cols = 1 + n_aug      # colonne 0 = original, colonnes 1..n_aug = augmentées
-    n_rows_per_sample = 2   # rangée image + rangée masque
+    n_cols = 1 + n_aug      # column 0 = original, columns 1..n_aug = augmented
+    n_rows_per_sample = 2   # image row + mask row
     total_rows = n_samples * n_rows_per_sample
 
     fig_w = max(12, n_cols * 2.0)
@@ -108,7 +108,7 @@ def make_figure(df: pd.DataFrame, n_samples: int, n_aug: int,
         try:
             img, mask = load_row(row, fmt, img_root, data_root)
         except FileNotFoundError as e:
-            print(f"[WARN] Fichier manquant : {e}")
+            print(f"[WARN] Missing file: {e}")
             continue
 
         mask = np.clip(mask, 0, n_classes - 1)
@@ -119,7 +119,7 @@ def make_figure(df: pd.DataFrame, n_samples: int, n_aug: int,
 
         dsc_str = f"DSC={dc_primary:.2f}"
 
-        # ── Colonne 0 : original ─────────────────────────────────────────
+        # ── Column 0: original ────────────────────────────────────────────
         ax_img  = axes[row_img,  0]
         ax_mask = axes[row_mask, 0]
 
@@ -130,7 +130,7 @@ def make_figure(df: pd.DataFrame, n_samples: int, n_aug: int,
         ax_mask.imshow(colorize_mask(mask, n_classes))
         ax_mask.axis('off')
 
-        # ── Colonnes 1..n_aug : versions augmentées ──────────────────────
+        # ── Columns 1..n_aug: augmented versions ─────────────────────────
         for a_idx in range(n_aug):
             img_a, mask_a = augment_once(img, mask, dc_primary, p_zero)
 
@@ -147,7 +147,7 @@ def make_figure(df: pd.DataFrame, n_samples: int, n_aug: int,
             ax_mask_a.imshow(colorize_mask(mask_a, n_classes))
             ax_mask_a.axis('off')
 
-    # ── Étiquettes de rangées ────────────────────────────────────────────
+    # ── Row labels ─────────────────────────────────────────────────────
     for s_idx in range(n_samples):
         patient = rows.iloc[s_idx].get('Patient_Name', f'sample {s_idx}')
         if isinstance(patient, str) and len(patient) > 20:
@@ -160,7 +160,7 @@ def make_figure(df: pd.DataFrame, n_samples: int, n_aug: int,
     plt.tight_layout()
     os.makedirs(os.path.dirname(out_path) or '.', exist_ok=True)
     fig.savefig(out_path, dpi=120, bbox_inches='tight')
-    print(f"Figure sauvegardée : {out_path}")
+    print(f"Figure saved: {out_path}")
     plt.close(fig)
 
 
@@ -172,34 +172,34 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument('--df',        default=_DF_DEFAULT,
-                        help='Chemin vers le CSV (format new ou legacy)')
+                        help='Path to CSV (new or legacy format)')
     parser.add_argument('--n_samples', type=int, default=4,
-                        help='Nombre de samples à afficher (défaut 4)')
+                        help='Number of samples to display (default 4)')
     parser.add_argument('--n_aug',     type=int, default=4,
-                        help='Nombre de versions augmentées par sample (défaut 4)')
+                        help='Number of augmented versions per sample (default 4)')
     parser.add_argument('--dsc_range', type=float, nargs=2, default=[0.0, 1.0],
                         metavar=('MIN', 'MAX'),
-                        help='Filtrer sur dc_class1 dans [MIN, MAX]')
+                        help='Filter on dc_class1 in [MIN, MAX]')
     parser.add_argument('--p_zero',    type=float, default=0.3,
-                        help='Probabilité image zéro (défaut 0.3)')
+                        help='Zero image probability (default 0.3)')
     parser.add_argument('--n_classes', type=int, default=3,
-                        help='Nombre de classes (défaut 3)')
+                        help='Number of classes (default 3)')
     parser.add_argument('--img_root',  default='',
-                        help='Racine images (format legacy uniquement)')
+                        help='Image root (legacy format only)')
     parser.add_argument('--data_root', default='',
-                        help='Racine prédictions (format legacy uniquement)')
+                        help='Prediction root (legacy format only)')
     parser.add_argument('--out', default=os.path.join(_HERE, 'output',
                                                        'viz_augmentation.png'),
-                        help='Chemin de sortie de la figure')
+                        help='Output path for the figure')
     args = parser.parse_args()
 
     df_path = os.path.realpath(args.df)
     if not os.path.exists(df_path):
-        print(f"[ERREUR] Dataframe introuvable : {df_path}")
+        print(f"[ERROR] Dataframe not found: {df_path}")
         sys.exit(1)
 
     df = pd.read_csv(df_path)
-    print(f"Dataframe chargé : {len(df):,} lignes depuis {df_path}")
+    print(f"Dataframe loaded: {len(df):,} rows from {df_path}")
 
     make_figure(
         df=df,

@@ -1,34 +1,34 @@
 """
-Module SynthGMM — augmentation SynthSeg-style pour l'entraînement.
+SynthGMM module — SynthSeg-style augmentation for training.
 
-Remplace l'IRM en entrée par une image synthétique générée depuis un masque de
-segmentation (GT, GT∩Otsu, ou prédiction) en :
-  1. Échantillonnant aléatoirement μ ∈ [MU_MIN, MU_MAX] et
-     σ ∈ [SIGMA_MIN, SIGMA_MAX] par région (normalisé [0, 1]).
-  2. Générant une image via N(μ, σ²) par région.
-  3. Multipliant par un champ de biais lisse (exponentiel de bruit bas-fréquence).
+Replaces the input MRI with a synthetic image generated from a segmentation
+mask (GT, GT intersection Otsu, or prediction) by:
+  1. Randomly sampling mu in [MU_MIN, MU_MAX] and
+     sigma in [SIGMA_MIN, SIGMA_MAX] per region (normalized [0, 1]).
+  2. Generating an image via N(mu, sigma^2) per region.
+  3. Multiplying by a smooth bias field (exponential of low-frequency noise).
 
-Usage minimal
-─────────────
+Minimal usage
+-------------
     from qc4bias.synth_gmm import SynthGMMAugment
 
     augment = SynthGMMAugment()
 
-    # numpy (H, W) uint8/int → float32 (H, W) [0, 1]
+    # numpy (H, W) uint8/int -> float32 (H, W) [0, 1]
     synth_img = augment(mask)
 
-    # Avec champ de biais désactivé
+    # With bias field disabled
     augment_no_bias = SynthGMMAugment(apply_bias=False)
 
-    # Intégration dans un générateur (remplace l'IRM 50% du temps) :
+    # Integration in a generator (replaces the MRI 50% of the time):
     if random.random() < 0.5:
         img = augment(segmentation_mask)
 
-Compatibilité
-─────────────
-- Entrée  : np.ndarray (H, W) entier (labels ≥ 0), ou torch.Tensor (H, W) long.
-- Sortie  : np.ndarray float32 (H, W) ∈ [0, 1], ou torch.Tensor float (H, W).
-  Le type de sortie suit le type d'entrée.
+Compatibility
+-------------
+- Input  : np.ndarray (H, W) integer (labels >= 0), or torch.Tensor (H, W) long.
+- Output : np.ndarray float32 (H, W) in [0, 1], or torch.Tensor float (H, W).
+  The output type follows the input type.
 """
 
 from __future__ import annotations
@@ -37,11 +37,11 @@ import numpy as np
 from skimage.transform import resize as sk_resize
 
 
-# ── Valeurs par défaut (SynthSeg — normalisées [0,1]) ───────────────────────
+# -- Default values (SynthSeg -- normalized [0,1]) ----------------------------
 _MU_MIN    : float = 0.0
 _MU_MAX    : float = 1.0
 _SIGMA_MIN : float = 0.0
-_SIGMA_MAX : float = 35.0 / 255.0   # ≈ 0.137
+_SIGMA_MAX : float = 35.0 / 255.0   # approx 0.137
 
 _BIAS_GRID : int   = 4
 _BIAS_SMAX : float = 0.4
@@ -49,22 +49,22 @@ _BIAS_SMAX : float = 0.4
 
 class SynthGMMAugment:
     """
-    Transformée SynthGMM.
+    SynthGMM transform.
 
-    Paramètres
+    Parameters
     ----------
     mu_range : (float, float)
-        Plage d'échantillonnage de μ (normalisé [0,1]).  Défaut : (0, 1).
+        Sampling range for mu (normalized [0,1]).  Default: (0, 1).
     sigma_range : (float, float)
-        Plage d'échantillonnage de σ (normalisé).  Défaut : (0, 35/255).
+        Sampling range for sigma (normalized).  Default: (0, 35/255).
     apply_bias : bool
-        Applique un champ de biais multiplicatif lisse.  Défaut : True.
+        Apply a smooth multiplicative bias field.  Default: True.
     bias_grid_size : int
-        Résolution de la grille du champ de biais avant interpolation.
+        Grid resolution of the bias field before interpolation.
     bias_sigma_max : float
-        σ maximal du champ de biais (en log-espace).
+        Maximum sigma of the bias field (in log-space).
     seed : int | None
-        Graine pour reproductibilité (None = aléatoire à chaque appel).
+        Seed for reproducibility (None = random at each call).
     """
 
     def __init__(
@@ -83,20 +83,20 @@ class SynthGMMAugment:
         self.bias_sigma_max = bias_sigma_max
         self._seed          = seed
 
-    # ── Interface principale ─────────────────────────────────────────────────
+    # -- Main interface --------------------------------------------------------
 
     def __call__(self, mask) -> "np.ndarray | torch.Tensor":
         """
-        Génère une image synthétique depuis *mask*.
+        Generate a synthetic image from *mask*.
 
-        Paramètres
+        Parameters
         ----------
-        mask : np.ndarray (H, W) ou torch.Tensor (H, W)
-            Masque de segmentation entier (labels ≥ 0).
+        mask : np.ndarray (H, W) or torch.Tensor (H, W)
+            Integer segmentation mask (labels >= 0).
 
-        Retour
-        ------
-        Même type que *mask* : float32 (H, W) ∈ [0, 1].
+        Returns
+        -------
+        Same type as *mask* : float32 (H, W) in [0, 1].
         """
         is_torch = _is_torch(mask)
         if is_torch:
@@ -117,15 +117,15 @@ class SynthGMMAugment:
             return torch.from_numpy(synth)
         return synth
 
-    # ── Méthodes internes ────────────────────────────────────────────────────
+    # -- Internal methods ------------------------------------------------------
 
     def _random_gmm(self, mask: np.ndarray,
                     rng: np.random.Generator) -> np.ndarray:
-        """Échantillonne μ,σ par label → image synthétique float32."""
+        """Sample mu, sigma per label -> synthetic float32 image."""
         synth = np.zeros(mask.shape, dtype=np.float32)
         for label in np.unique(mask):
             if label == 0:
-                continue   # fond → reste à 0
+                continue   # background -> stays at 0
             region = mask == label
             mu     = rng.uniform(*self.mu_range)
             sigma  = rng.uniform(*self.sigma_range)
@@ -137,7 +137,7 @@ class SynthGMMAugment:
 
     def _random_bias(self, shape: tuple[int, int],
                      rng: np.random.Generator) -> np.ndarray:
-        """Champ de biais lisse : grille → interpolation bicubique → exp."""
+        """Smooth bias field: grid -> bicubic interpolation -> exp."""
         sigma_b = rng.uniform(0.0, self.bias_sigma_max)
         small   = rng.normal(0.0, sigma_b,
                              (self.bias_grid_size, self.bias_grid_size))
@@ -145,7 +145,7 @@ class SynthGMMAugment:
                             mode="reflect", anti_aliasing=False)
         return np.exp(large).astype(np.float32)
 
-    # ── Repr ─────────────────────────────────────────────────────────────────
+    # -- Repr ------------------------------------------------------------------
 
     def __repr__(self) -> str:
         return (
@@ -154,11 +154,11 @@ class SynthGMMAugment:
             f"sigma={self.sigma_range}, "
             f"bias={self.apply_bias}, "
             f"grid={self.bias_grid_size}, "
-            f"bias_σ_max={self.bias_sigma_max})"
+            f"bias_sigma_max={self.bias_sigma_max})"
         )
 
 
-# ── Fonction utilitaire rapide ───────────────────────────────────────────────
+# -- Quick utility function ---------------------------------------------------
 
 def apply_synth_gmm(
     mask,
@@ -168,9 +168,9 @@ def apply_synth_gmm(
     seed:        int | None = None,
 ):
     """
-    Raccourci fonctionnel — équivalent à SynthGMMAugment(...)(mask).
+    Functional shortcut -- equivalent to SynthGMMAugment(...)(mask).
 
-    Exemple
+    Example
     -------
     >>> synth = apply_synth_gmm(gt_mask)
     """
@@ -182,7 +182,7 @@ def apply_synth_gmm(
     )(mask)
 
 
-# ── Détection torch ──────────────────────────────────────────────────────────
+# -- Torch detection ----------------------------------------------------------
 
 def _is_torch(x) -> bool:
     try:

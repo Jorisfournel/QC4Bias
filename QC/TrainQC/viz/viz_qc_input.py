@@ -21,7 +21,7 @@ import matplotlib.patches as mpatches
 _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _root)
 
-from qc_generator import QCGenerator, _load_new, detect_format
+from QC.TrainQC.qc_generator_2D import QCGenerator, _load_new, detect_format
 try:
     from qc4bias.synth_gmm import SynthGMMAugment
 except ImportError:

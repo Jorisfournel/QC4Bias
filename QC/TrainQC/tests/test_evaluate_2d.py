@@ -6,7 +6,7 @@ import tensorflow as tf
 _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _root)
 
-from qc_generator import _load_new, _build_target
+from QC.TrainQC.qc_generator_2D import _load_new, _build_target
 from train_qc import evaluate_2d
 
 # Setup (relative to root TrainQC directory)

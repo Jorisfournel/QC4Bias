@@ -66,7 +66,15 @@
       "Bash(source /home/jorfo/miniforge3/etc/profile.d/conda.sh)",
       "WebSearch",
       "WebFetch(domain:ieeexplore.ieee.org)",
-      "WebFetch(domain:www.kclmmag.org)"
+      "WebFetch(domain:www.kclmmag.org)",
+      "Bash(find /home/jorfo/Documents/Codage/Jupyter_Clean/QC4Bias -maxdepth 3 -type f -name *.nii.gz)",
+      "Bash(/home/jorfo/miniforge3/bin/conda env:*)",
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python -c \"import tensorflow; import numpy; import cv2; import pandas; print\\(''All imports OK. TF:'', tensorflow.__version__\\)\")",
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python QC/TrainQC/tests/test_train_qc.py)",
+      "Bash(ls QC/TrainQC/qc_generator*.py)",
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/pip install:*)",
+      "Bash(/home/jorfo/miniforge3/envs/qc4bias/bin/python:*)",
+      "Read(//tmp/**)"
     ],
     "additionalDirectories": [
       "/home/jorfo/Documents/Codage/Jupyter_Clean/QC4Bias/$dir"

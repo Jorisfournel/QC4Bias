@@ -1,5 +1,5 @@
 """
-Évaluation rapide sur poids sauvegardés (debug blocage evaluate_2d).
+Quick evaluation on saved weights (debug evaluate_2d blockage).
 """
 import os, sys
 
@@ -13,9 +13,9 @@ os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'
 import numpy as np
 import pandas as pd
 import tensorflow as tf
-from qc_generator import _load_new, _build_target
+from QC.TrainQC.qc_generator_2D import _load_new, _build_target
 
-# Charger test set
+# Load test set
 _here = _root
 split_test_path = os.path.join(_here, 'output_compare', 'split_test.csv')
 df_full_path = os.path.join(_here, 'Dataframes', 'df_APHM_tdf.csv')
@@ -23,18 +23,18 @@ df_full_path = os.path.join(_here, 'Dataframes', 'df_APHM_tdf.csv')
 try:
     df_test = pd.read_csv(split_test_path)
 except FileNotFoundError:
-    # Fallback : charger df complet et prendre un subset
+    # Fallback: load full df and take a subset
     df_full = pd.read_csv(df_full_path)
     df_test = df_full.sample(n=min(5000, len(df_full)//5), random_state=42)
-print(f"Test set : {len(df_test):,} lignes")
+print(f"Test set: {len(df_test):,} rows")
 
-# Charger modèle
+# Load model
 model_path = os.path.join(_here, 'output_compare', 'weights', 'nnunet_gmm_best.keras')
 model = tf.keras.models.load_model(model_path)
-print(f"Modèle chargé : {model_path}")
+print(f"Model loaded: {model_path}")
 
-# Évaluation
-print("\nÉvaluation (GPU) …")
+# Evaluation
+print("\nEvaluation (GPU) ...")
 n_classes = 3
 rows = []
 for idx, (_, row) in enumerate(df_test.iterrows()):
@@ -62,14 +62,14 @@ for idx, (_, row) in enumerate(df_test.iterrows()):
     rows.append(rec)
 
 df_ae = pd.DataFrame(rows)
-print(f"\nRésultats : {len(df_ae):,} lignes")
+print(f"\nResults: {len(df_ae):,} rows")
 for i in range(1, n_classes):
     if f'ae_dc{i}' in df_ae.columns:
         print(f"  MAE DSC  class{i} : {df_ae[f'ae_dc{i}'].mean():.4f}")
         print(f"  MAE MVSF class{i} : {df_ae[f'ae_mvsf{i}'].mean():.4f}")
 
-# Sauvegarde
+# Save
 ae_path = 'output_compare/results/df_ae_2D_nnunet_gmm.csv'
 os.makedirs('output_compare/results', exist_ok=True)
 df_ae.to_csv(ae_path, index=False)
-print(f"\nSauvegardé : {ae_path}")
+print(f"\nSaved: {ae_path}")

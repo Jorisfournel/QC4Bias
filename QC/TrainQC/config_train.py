@@ -1,32 +1,32 @@
 """
-Configuration pour l'entraînement du modèle QC.
+Configuration for QC model training.
 
-Adapté du script original QC/Train_QC/QC_2D_UO_1Do_ultbal.py pour :
-  - 5 classes (BG, Myo, Tra, Cav, MP) au lieu de 3
-  - Nouveau format de dataframe (GenerateQCDataset)
-  - Compatibilité avec l'ancien format (df_2D_ultbal.csv)
-  - Fusion de plusieurs dataframes + split stratifié par Patient_Name
+Adapted from the original QC/Train_QC/QC_2D_UO_1Do_ultbal.py script for:
+  - Configurable number of classes (default 3: BG, class1, class2)
+  - New dataframe format (GenerateQCDataset)
+  - Backward compatibility with legacy format (df_2D_ultbal.csv)
+  - Multi-dataframe merge + patient-level stratified split
 """
 
 import os
 
-# ── GPU ───────────────────────────────────────────────────────────────────────
+# -- GPU ---------------------------------------------------------------------
 GPU_ID = "0"
 
-# ── Chemins ───────────────────────────────────────────────────────────────────
+# -- Paths -------------------------------------------------------------------
 
-# Liste des dataframes à fusionner pour construire le dataset d'entraînement.
-# Chaque entrée est un dict avec :
-#   'path'   : chemin absolu ou relatif vers le CSV
-#   'format' : 'new' (GenerateQCDataset) ou 'legacy' (df_2D_ultbal)
+# List of dataframes to merge for building the training dataset.
+# Each entry is a dict with:
+#   'path'   : absolute or relative path to the CSV
+#   'format' : 'new' (GenerateQCDataset) or 'legacy' (df_2D_ultbal)
 #
-# Les DFs 'new' doivent contenir les colonnes :
+# 'new' DFs must contain columns:
 #   image_path, gt_path, pred_path, Patient_Name, DS_Origin, dc_class0..N, mean_dc
-# Les DFs 'legacy' doivent contenir :
+# 'legacy' DFs must contain:
 #   model_folder, names, suffix, dc_class0..N (3 classes)
 #
-# Le split train/test est fait APRÈS fusion, par Patient_Name (aucun patient
-# ne se retrouve à la fois dans train et test).
+# Train/test split is done AFTER merge, by Patient_Name (no patient
+# appears in both train and test).
 DF_SOURCES = [
     {
         'path':   os.path.join(os.path.dirname(__file__), '..', 'Dataframes',
@@ -40,76 +40,81 @@ DF_SOURCES = [
     },
 ]
 
-# Dossier racine pour les images de l'ancien format
-# (reconstruit comme OLD_IMG_ROOT / names / suffix)
+# Root directories for legacy format images
+# (reconstructed as OLD_IMG_ROOT / names / suffix)
 OLD_IMG_ROOT  = '/home/jorfo/Documents/Données/QC_Data_2024/datas/templates_adapthist/'
 OLD_DATA_ROOT = '/home/jorfo/Documents/Données/QC_Data_2024/datas/'
 
-# Dossier de sortie (poids + résultats)
+# Output directories (weights + results)
 OUTPUT_DIR  = os.path.join(os.path.dirname(__file__), 'output')
 WEIGHTS_DIR = os.path.join(OUTPUT_DIR, 'weights')
 RESULTS_DIR = os.path.join(OUTPUT_DIR, 'results')
 FIGURES_DIR = os.path.join(OUTPUT_DIR, 'figures')
 
-# ── Split train/test ───────────────────────────────────────────────────────────
+# -- Train/test split --------------------------------------------------------
 #
-# Fraction des patients réservée au test (ex: 0.2 = 20% des patients → test).
-# Le split est stratifié : même distribution de DS_Origin dans train et test
-# (si possible).
+# Fraction of patients reserved for testing (e.g. 0.2 = 20% patients -> test).
+# Split is stratified: same DS_Origin distribution in train and test.
 TEST_PATIENT_FRACTION = 0.1
 
-# Graine pour la reproductibilité du split
+# Seed for reproducibility of the split
 SPLIT_SEED = 42
 
-# ── Filtres sur les sources (optionnel) ───────────────────────────────────────
+# -- Source filters (optional) -----------------------------------------------
 #
-# Restreindre à certaines valeurs de DS_Origin AVANT fusion + split.
-# None = garder tous les patients.
-# Exemples :
-#   FILTER_DS_ORIGIN = ['ACDC', 'M&M']   → garder ACDC et M&M uniquement
-#   FILTER_DS_ORIGIN = ['APHM']           → garder APHM uniquement
+# Restrict to certain DS_Origin values BEFORE merge + split.
+# None = keep all patients.
+# Examples:
+#   FILTER_DS_ORIGIN = ['ACDC', 'M&M']   -> keep ACDC and M&M only
+#   FILTER_DS_ORIGIN = ['APHM']           -> keep APHM only
 FILTER_DS_ORIGIN = None
 
-# Restreindre à certains groupes pathologiques (None = tous)
+# Restrict to certain pathological groups (None = all)
 FILTER_PATHOLOGICAL_GROUP = None
 
-# ── Modèle ────────────────────────────────────────────────────────────────────
+# -- Model -------------------------------------------------------------------
 
-# Nombre de classes de segmentation (doit correspondre au dataframe)
-N_CLASSES = 3  # BG, Myo, Tra, Cav, MP
+# Number of segmentation classes (must match the dataframe)
+N_CLASSES = 3
 
-# Choix de l'architecture :
-#   'legacy'  — U-Net TF original (k=45 filtres, PReLU, connexions latérales)
-#   'nnunet'  — Architecture issue de la planification nnU-Net v2
+# Architecture choice:
+#   'legacy'  — Original TF U-Net (k=45 filters, PReLU, skip connections)
+#   'nnunet'  — Architecture from nnU-Net v2 planning
 #               (6 stages, features [32,64,128,256,512,512], LeakyReLU, BN)
 MODEL_ARCH = 'legacy'
 
-# Paramètres du modèle legacy uniquement
+# Legacy model parameter only
 K_FILTERS = 45
 
 IMG_SIZE = 128
 
-# ── Entraînement ──────────────────────────────────────────────────────────────
+# Primary class index for DSC gating of geometric augmentation
+PRIMARY_CLASS = 1
+
+# Enable slice-level positional encoding (scalar input at bottleneck)
+POSITIONAL_ENCODING = False
+
+# -- Training ----------------------------------------------------------------
 
 BATCH_SIZE      = 24
 N_EPOCHS        = 160
-STEPS_PER_EPOCH = 6000     # identique à l'original
+STEPS_PER_EPOCH = 6000
 
 LEARNING_RATE   = 1e-3
 LR_DECAY        = 1e-5
 
-# Nom du modèle sauvegardé (best val loss)
+# Saved model name (best val loss)
 MODEL_NAME = 'model_qc_v2'
 
-# ── Générateur ────────────────────────────────────────────────────────────────
+# -- Generator ---------------------------------------------------------------
 
-# Probabilité que l'image soit mise à zéro (pour forcer la prédiction masque-only)
+# Probability of setting image to zero (force mask-only prediction)
 P_ZERO_IMAGE = 0.3
 
-# Augmentation géométrique : n'appliquer le crop que si DSC_Myo > seuil
+# Geometric augmentation: only apply if DSC of primary class > threshold
 DSC_MIN_FOR_CROP = 0.7
 
-# ── Augmentation SynthGMM ──────────────────────────────────────────────────────
+# -- SynthGMM augmentation ---------------------------------------------------
 SYNTH_GMM = {
     "enabled":     False,
     "p":           0.9,

@@ -1,174 +1,189 @@
 """
-Configuration centrale pour la génération de la base de données QC multi-architectures.
+Central configuration for QC multi-architecture dataset generation.
 
-Paramètres modifiables avant de lancer run_all.py.
+Parameters can be modified before launching run_all.py.
+
+All segmentation-related defaults (N_CLASSES, CLASS_NAMES, TRACKED_CLASSES,
+PRIMARY_CLASS_FOR_BALANCE) are set for a cardiac segmentation task but can be
+overridden by a TaskConfig or by modifying the values below before launching.
 """
 
 import os
 
-# ── Chemins ──────────────────────────────────────────────────────────────────
+# -- Paths --------------------------------------------------------------------
 
-# Racine du projet QC4Bias
+# QC4Bias project root
 ROOT_QC4BIAS = os.path.abspath(
     os.path.join(os.path.dirname(__file__), '..', '..')
 )
 
-# Dataset d'entrée (dossier contenant les sous-dossiers ACDC/, M&M/, etc.)
+# Input dataset (folder containing sub-folders ACDC/, M&M/, etc.)
 DATASET_ROOT = os.path.join(ROOT_QC4BIAS, 'Test_Dataset_Final')
 
-# Fichier de métadonnées du dataset
+# Dataset metadata file
 DF_DATASET_PATH = os.path.join(DATASET_ROOT, 'df_dataset.csv')
 
-# Dossier de sortie pour les prédictions et dataframes
+# Output folder for predictions and dataframes
 OUTPUT_DIR = os.path.abspath(
     os.path.join('/disk01/Joris/Training/QC_DS_Archs', 'output')
 )
 
-# Ancien dataset QC à fusionner en option (laisser None pour ignorer)
+# Old QC dataset to optionally merge (set to None to ignore)
 OLD_QC_DATASET_PATH = '/disk01/Joris/Training/UK_QC/df_2D_ultbal.csv'
 
-# ── Filtres dataset ───────────────────────────────────────────────────────────
+# -- Dataset filters -----------------------------------------------------------
 
-# Restreindre à certains DS_Origin (None = tous)
-# Exemples : ['ACDC', 'M&M'] ou ['APHM']
+# Restrict to certain DS_Origin values (None = all)
+# Examples: ['ACDC', 'M&M'] or ['APHM']
 FILTER_DS_ORIGIN = None  # type: list[str] | None
 
-# Restreindre à certains groupes pathologiques (None = tous)
-# Exemples : ['Healthy', 'HCM']
+# Restrict to certain pathological groups (None = all)
+# Examples: ['Healthy', 'HCM']
 FILTER_PATHOLOGICAL_GROUP = None  # type: list[str] | None
 
-# ── Segmentation ──────────────────────────────────────────────────────────────
+# -- Segmentation (task-specific defaults, overridable) ------------------------
+#
+# These defaults are configured for cardiac MRI segmentation:
+#   0 = Background, 1 = LVM (Myocardium), 2 = LVC+ (Cavity)
+# Override them for other segmentation tasks (e.g., brain, lung, etc.).
 
-# Classes uniformes (3 pour tous les datasets) :
-# 0=BG, 1=LVM (Myocardium), 2=LVC+ (Cavity, assemblé depuis labels 2/3/4 en APHM)
+# Number of segmentation classes (including background).
+# Default: 3 (cardiac: BG, LVM, LVC+). Override for other tasks.
 N_CLASSES = 3
+
+# Human-readable names for each class.
+# Default: cardiac classes. Override for other tasks.
 CLASS_NAMES = ['BG', 'LVM', 'LVC+']
 
-# Classes non-BG à tracker pour l'histogramme DSC (skip class 0)
+# Non-background class indices to track in the DSC histogram (skip class 0).
+# Default: [1, 2] (cardiac: LVM, LVC+). Override for other tasks.
 TRACKED_CLASSES = [1, 2]
 
-# Classe principale pour l'équilibrage de l'histogramme (LVM = la plus critique)
+# Primary class index used for histogram balancing.
+# Default: 1 (cardiac: LVM, most critical). Override for other tasks.
 PRIMARY_CLASS_FOR_BALANCE = 1  # dc_class1
 
+# Input image size (height and width in pixels).
 IMG_SIZE = 128
+
 BATCH_SIZE = 16
 
-# ── Architectures à générer ───────────────────────────────────────────────────
-# Format : (arch, encoder_name, encoder_weights)
-# Les architectures DINOv2/MedSAM sont exclues (setup spécifique requis).
+# -- Architectures to generate ------------------------------------------------
+# Format: (arch, encoder_name, encoder_weights)
+# DINOv2/MedSAM architectures are excluded (specific setup required).
 
 ARCHITECTURES_TO_RUN = [
-        # ── Segformer : transformeurs avec encodeurs MiT variés ──────────────────
-    ("segformer",     "mit_b0",             "imagenet"),   # Très léger
-    ("segformer",     "mit_b2",             "imagenet"),   # Équilibré
-    ("segformer",     "mit_b4",             "imagenet"),   # Plus puissant
+    # -- Segformer: transformer-based with various MiT encoders ----------------
+    ("segformer",     "mit_b0",             "imagenet"),   # Very lightweight
+    ("segformer",     "mit_b2",             "imagenet"),   # Balanced
+    ("segformer",     "mit_b4",             "imagenet"),   # More powerful
 
-    # ── U-Net : familles d'encodeurs très différentes ────────────────────────
-    ("unet",          "resnet34",           "imagenet"),   # ResNet classique
+    # -- U-Net: very different encoder families --------------------------------
+    ("unet",          "resnet34",           "imagenet"),   # Classic ResNet
     ("unet",          "efficientnet-b4",    "imagenet"),   # EfficientNet (compound scaling)
-    ("unet",          "mobilenet_v2",       "imagenet"),   # Mobile, très léger
-    ("unet",          "densenet121",        "imagenet"),   # DenseNet (connexions denses)
-    ("unet",          "vgg16",              "imagenet"),   # VGG (convolutions simples)
+    ("unet",          "mobilenet_v2",       "imagenet"),   # Mobile, very lightweight
+    ("unet",          "densenet121",        "imagenet"),   # DenseNet (dense connections)
+    ("unet",          "vgg16",              "imagenet"),   # VGG (simple convolutions)
 
-    # ── U-Net++ : encodeur différent de U-Net ────────────────────────────────
+    # -- U-Net++: different encoder from U-Net ---------------------------------
     ("unetplusplus",  "efficientnet-b2",    "imagenet"),
 
-    # ── FPN : architecture multi-échelle ─────────────────────────────────────
-    ("fpn",           "resnet50",           "imagenet"),   # ResNet plus profond
+    # -- FPN: multi-scale architecture -----------------------------------------
+    ("fpn",           "resnet50",           "imagenet"),   # Deeper ResNet
     ("fpn",           "resnext50_32x4d",    "imagenet"),   # ResNeXt (grouped conv)
 
-    # ── DeepLabV3+ : atrous convolutions ─────────────────────────────────────
+    # -- DeepLabV3+: atrous convolutions ---------------------------------------
     ("deeplabv3plus", "xception65",         "imagenet"),   # Xception (depthwise separable)
     # ("deeplabv3plus", "efficientnet-b4",    "imagenet"),
 
-    # # ── MAnet : attention multi-échelle ──────────────────────────────────────
+    # # -- MAnet: multi-scale attention ----------------------------------------
     # ("manet",         "se_resnext50_32x4d", "imagenet"),   # Squeeze-Excitation ResNeXt
 
-    # # ── PSPNet : pooling pyramidal ────────────────────────────────────────────
+    # # -- PSPNet: pyramid pooling ---------------------------------------------
     # ("pspnet",        "resnet50",           "imagenet"),
 
-    # # ── PAN + Linknet : encodeurs légers/différents ───────────────────────────
+    # # -- PAN + Linknet: lightweight/different encoders -----------------------
     # ("pan",           "efficientnet-b2",    "imagenet"),
     # ("linknet",       "resnext50_32x4d",    "imagenet"),
 
 
 ]
 
-# ── Génération : hyperparamètres ──────────────────────────────────────────────
+# -- Generation: hyperparameters ----------------------------------------------
 
-# Nombre cible de masques (lignes dans le dataframe) par architecture
+# Target number of masks (rows in the dataframe) per architecture
 N_TARGET_MASKS_PER_ARCH = 100_000
 
 LEARNING_RATE = 1e-3
 WEIGHT_DECAY  = 1e-5
 
-# Phase 1 : entraînement avec dice_loss_target (basse/moyenne qualité)
-# Epochs où l'on sample les prédictions à chaque époque (variance maximale)
-DENSE_SAMPLING_EPOCHS = 20  # échantillonnage dense sur les N premières époques
+# Phase 1: training with dice_loss_target (low/medium quality)
+# Epochs where predictions are sampled at every epoch (maximum variance)
+DENSE_SAMPLING_EPOCHS = 20  # dense sampling over the first N epochs
 
-# Séquence de targets DSC (Phase 3, itération brute)
+# DSC target sequence (Phase 3, brute-force iteration)
 TARGET_DSC_SEQUENCE = [0.3, 0.5, 0.7, 0.8]
 
-# Nombre d'époques par target DSC dans la séquence (Phase 3)
+# Number of epochs per DSC target in the sequence (Phase 3)
 EPOCHS_PER_TARGET = 30
 
-# Activer l'itération brute sur TARGET_DSC_SEQUENCE (Phase 3)
-# Désactivé par défaut : Phase 1 (hq depuis init) + Phase 2 (adaptatif) suffisent généralement
+# Enable brute-force iteration over TARGET_DSC_SEQUENCE (Phase 3)
+# Disabled by default: Phase 1 (hq from init) + Phase 2 (adaptive) are usually sufficient
 USE_TARGET_SEQUENCE = False
 
-# Phase 1 : division train / inférence pour simuler des erreurs réalistes
-# ──────────────────────────────────────────────────────────────────────────────
-# Principe : le modèle est entraîné sur un sous-ensemble (groupe A) et effectue
-# l'inférence sur l'autre (groupe B, non vu). Les erreurs sont ainsi réalistes
-# car elles surviennent sur des données inconnues (scanner / pathologie différents).
-# Puis les rôles s'inversent (Phase 1B : entraînement sur B, inférence sur A).
-# Phase 2 (affinage par target) utilise toujours TOUT le dataset.
+# Phase 1: train / inference split to simulate realistic errors
+# ------------------------------------------------------------------------------
+# Principle: the model is trained on a subset (group A) and performs inference
+# on the other (group B, unseen). Errors are thus realistic because they occur
+# on unknown data (different scanner / pathology).
+# Then the roles are swapped (Phase 1B: train on B, inference on A).
+# Phase 2 (fine-tuning by target) always uses the FULL dataset.
 #
-# Exemples d'utilisation :
+# Usage examples:
 #   PHASE1_SPLIT_KEY      = 'Pathological_Group'
-#   PHASE1A_TRAIN_VALUES  = ['Healthy']   # Phase 1A : entraîner sur les sains seulement
+#   PHASE1A_TRAIN_VALUES  = ['Healthy']   # Phase 1A: train on healthy only
 #   PHASE1_SPLIT_KEY      = 'DS_Origin'
-#   PHASE1A_TRAIN_VALUES  = ['ACDC']      # Phase 1A : entraîner sur ACDC seulement
+#   PHASE1A_TRAIN_VALUES  = ['ACDC']      # Phase 1A: train on ACDC only
 
-# Clé de métadonnées sur laquelle effectuer le split (None = pas de split)
+# Metadata key for the split (None = no split)
 PHASE1_SPLIT_KEY      = 'Pathological_Group'   # 'Pathological_Group' | 'DS_Origin' | None
 
-# Valeurs du groupe A (entraînement Phase 1A). Tout le reste va en groupe B.
-PHASE1A_TRAIN_VALUES  = ['Healthy']   # ex. ['Healthy'] | ['ACDC', 'M&M'] | None
+# Group A values (training Phase 1A). Everything else goes to group B.
+PHASE1A_TRAIN_VALUES  = ['Healthy']   # e.g. ['Healthy'] | ['ACDC', 'M&M'] | None
 
-# Nombre d'epochs d'entraînement pour chaque sous-phase (1A et 1B).
-# Si None, utilise N_EPOCHS_HIGH_QUALITY.
-PHASE1_EPOCHS_PER_SUBPHASE = None  # ex. 50
+# Number of training epochs for each sub-phase (1A and 1B).
+# If None, uses N_EPOCHS_HIGH_QUALITY.
+PHASE1_EPOCHS_PER_SUBPHASE = None  # e.g. 50
 
-# Phase 2 : entraînement avec weighted_bce_dice_loss (haute qualité)
+# Phase 2: training with weighted_bce_dice_loss (high quality)
 N_EPOCHS_HIGH_QUALITY = 100
-SAMPLING_INTERVAL_HIGH = 10  # sauvegarder prédictions tous les N epochs
+SAMPLING_INTERVAL_HIGH = 10  # save predictions every N epochs
 
-# Nombre de phases "cibles adaptatives" supplémentaires si histogramme incomplet
-# (conservé pour référence, mais la boucle Phase 2 est désormais while not is_balanced())
+# Number of additional "adaptive target" phases if histogram is incomplete
+# (kept for reference, but the Phase 2 loop is now while not is_balanced())
 MAX_ADAPTIVE_PHASES = 3
 EPOCHS_PER_ADAPTIVE_PHASE = 40
 
-# ── Protection contre les blocages en Phase 2 ──────────────────────────────────
-# Si le même target_dsc se répète pendant plus de N phases consécutives,
-# on réinitialise les poids du modèle et on ajoute de la stochasticité.
-# Cela évite les boucles infinies sur des bins impossibles à remplir.
-MAX_PHASES_SAME_TARGET = 5  # Nombre de phases identiques avant action corrective
+# -- Blockage protection in Phase 2 -------------------------------------------
+# If the same target_dsc repeats for more than N consecutive phases,
+# the model weights are reinitialized and stochasticity is added.
+# This prevents infinite loops on bins that are impossible to fill.
+MAX_PHASES_SAME_TARGET = 5  # Number of identical phases before corrective action
 
-# ── DF minimal : suivi par image ───────────────────────────────────────────────
+# -- Minimal DF: per-image tracking --------------------------------------------
 
-# Si True : ne sauvegarde un masque (PNG + ligne DF) que si sa bin DSC est nouvelle
-# pour cette image. Évite d'accumuler des doublons (image, bin) et remplit df_minimal
-# plus efficacement. Désactivé par défaut pour compatibilité.
+# If True: only save a mask (PNG + DF row) when its DSC bin is new for that
+# image. Avoids accumulating (image, bin) duplicates and fills df_minimal
+# more efficiently. Disabled by default for compatibility.
 ONLY_NEW_BINS = True
 
-# ── Histogramme ───────────────────────────────────────────────────────────────
+# -- Histogram -----------------------------------------------------------------
 
-N_BINS = 20                      # bins entre [0, 1]
-MIN_COUNT_PER_BIN = N_TARGET_MASKS_PER_ARCH / N_BINS   # seuil de remplissage par bin
-MIN_BIN_COVERAGE = 0.90          # fraction minimale de bins remplis pour stopper
+N_BINS = 20                      # bins between [0, 1]
+MIN_COUNT_PER_BIN = N_TARGET_MASKS_PER_ARCH / N_BINS   # fill threshold per bin
+MIN_BIN_COVERAGE = 0.90          # minimum fraction of filled bins to stop
 
-# ── Device ────────────────────────────────────────────────────────────────────
+# -- Device --------------------------------------------------------------------
 
-DEVICE = 'cuda'   # 'cuda' ou 'cpu'
-GPU_ID  = 0       # Si plusieurs GPU, lequel utiliser
+DEVICE = 'cuda'   # 'cuda' or 'cpu'
+GPU_ID  = 0       # If multiple GPUs, which one to use

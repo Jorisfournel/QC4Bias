@@ -37,6 +37,7 @@ N_CLASSES  = 3
 MODEL_ARCH = 'legacy'
 K_FILTERS  = 45
 IMG_SIZE   = 128
+DIMENSION = '2D'
 
 # ── Entraînement ──────────────────────────────────────────────────────────────
 BATCH_SIZE      = 24

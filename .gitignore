@@ -12,6 +12,8 @@
 # Dossiers de poids
 **/Weights/
 weights/
+TotalsegmentatorMRI_dataset_v200/
+TotalsegmentatorMRI_dataset_v200.zip
 Test_Dataset_Final/
 Notebooks/
 checkpoints/

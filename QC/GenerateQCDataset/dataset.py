@@ -1,13 +1,13 @@
 """
-Dataset PyTorch pour charger les images et GT du Test_Dataset_Final.
+PyTorch Dataset for loading images and GT from Test_Dataset_Final.
 
-Structure attendue par patient :
+Expected structure per patient:
     {DATASET_ROOT}/{DS_Origin}/{Patient_Name}/
-        images_3ch/      ← images RGB (128×128, uint8 [0,255])
-        segmentations/   ← masques GT (128×128, uint8, indices {0,1,2,3,4})
+        images_3ch/      <- RGB images (128x128, uint8 [0,255])
+        segmentations/   <- GT masks (128x128, uint8, indices {0,1,2,3,4})
 
-Seuls les patients qui possèdent UN dossier segmentations/ non vide sont conservés,
-car le calcul du DSC exige une vérité terrain.
+Only patients that have a non-empty segmentations/ folder are kept,
+because DSC computation requires a ground truth.
 """
 
 import os
@@ -22,33 +22,70 @@ import torch
 from torch.utils.data import Dataset, DataLoader
 
 
-# ── Mapping des classes pour uniformité entre datasets ──────────────────────────
+# -- Class mapping for uniformity across datasets -----------------------------
 
-def _map_classes_for_dataset(mask: np.ndarray, ds_origin: str) -> np.ndarray:
+# Default class remapping: APHM maps labels 2,3,4 -> 2 (LVC+) to get
+# 3 uniform classes. ACDC, M&M: no change (already 3 classes: 0=BG, 1=LVM, 2=LVC).
+_DEFAULT_CLASS_REMAP = {
+    'APHM': {2: 2, 3: 2, 4: 2},
+}
+
+
+def _map_classes_for_dataset(
+    mask: np.ndarray,
+    ds_origin: str,
+    class_remap: Optional[dict] = None,
+) -> np.ndarray:
     """
-    APHM : mappe labels 2,3,4 → 2 (LVC+) pour avoir 3 classes uniformes
-    ACDC, M&M : pas de changement (déjà 3 classes : 0=BG, 1=LVM, 2=LVC)
+    Remap mask labels for cross-dataset uniformity.
+
+    By default, uses the cardiac-specific remapping (APHM: labels 2,3,4 -> 2).
+    A custom ``class_remap`` dict can be provided to override this behavior.
 
     Parameters
     ----------
-    mask : (H, W) uint8 avec labels [0..n_classes-1]
-    ds_origin : str, 'APHM' | 'ACDC' | 'M&M' | ...
+    mask : (H, W) uint8 with labels [0..n_classes-1]
+    ds_origin : str, e.g. 'APHM' | 'ACDC' | 'M&M' | ...
+    class_remap : dict | None
+        Optional remapping dictionary. Two supported formats:
+        - Nested per-origin: {'APHM': {2: 2, 3: 2, 4: 2}, ...}
+          Only the sub-dict matching ds_origin is applied.
+        - Flat: {3: 2, 4: 2}
+          Applied regardless of ds_origin.
+        If None, uses the default cardiac remapping (_DEFAULT_CLASS_REMAP).
 
     Returns
     -------
-    mask transformé
+    Remapped mask
     """
-    if ds_origin == 'APHM':
-        # APHM : labels 2,3,4 → 2 (LVC+)
-        mask = np.where(mask > 1, 2, mask)
-    return mask
+    if class_remap is None:
+        class_remap = _DEFAULT_CLASS_REMAP
+
+    # Determine which label mapping to apply
+    if ds_origin in class_remap and isinstance(class_remap[ds_origin], dict):
+        # Nested format: per-origin sub-dict
+        label_map = class_remap[ds_origin]
+    elif all(isinstance(k, str) for k in class_remap.keys()):
+        # All keys are strings (origin names) but ds_origin not found -> no remap
+        label_map = {}
+    else:
+        # Flat format: {old_label: new_label, ...}
+        label_map = class_remap
+
+    if not label_map:
+        return mask
+
+    remapped = mask.copy()
+    for old_label, new_label in label_map.items():
+        remapped[mask == old_label] = new_label
+    return remapped
 
 
-# ── Augmentation (numpy/cv2, identique à l'original TF) ──────────────────────
+# -- Augmentation (numpy/cv2, identical to the original TF version) -----------
 
 def _augment(image: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """
-    Augmentation aléatoire légère.
+    Light random augmentation.
 
     Parameters
     ----------
@@ -57,21 +94,21 @@ def _augment(image: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarra
 
     Returns
     -------
-    image, mask augmentés (mêmes types/shapes)
+    image, mask augmented (same types/shapes)
     """
     H, W = image.shape[:2]
 
-    # Flip horizontal
+    # Horizontal flip
     if random.random() < 0.5:
         image = image[:, ::-1].copy()
         mask  = mask[:, ::-1].copy()
 
-    # Flip vertical
+    # Vertical flip
     if random.random() < 0.5:
         image = image[::-1].copy()
         mask  = mask[::-1].copy()
 
-    # Rotation aléatoire ±15°
+    # Random rotation +/-15 degrees
     if random.random() < 0.3:
         angle = random.uniform(-15, 15)
         M = cv2.getRotationMatrix2D((W / 2, H / 2), angle, 1.0)
@@ -82,7 +119,7 @@ def _augment(image: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarra
                                flags=cv2.INTER_NEAREST,
                                borderMode=cv2.BORDER_REFLECT_101)
 
-    # Crop aléatoire (20 %) + resize vers H×W
+    # Random crop (20%) + resize to H x W
     if random.random() < 0.3:
         crop_frac = random.uniform(0.0, 0.2)
         d         = int(crop_frac * H)
@@ -97,7 +134,7 @@ def _augment(image: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarra
     return image, mask
 
 
-# ── Chargement du dataset depuis df_dataset.csv ───────────────────────────────
+# -- Loading the dataset from df_dataset.csv ----------------------------------
 
 def build_file_list(
     dataset_root: str,
@@ -106,26 +143,26 @@ def build_file_list(
     filter_pathological_group: Optional[list] = None,
 ) -> list[dict]:
     """
-    Construit la liste des couples (image_path, gt_path, métadonnées) à partir
-    du df_dataset.csv et du système de fichiers réel.
+    Build the list of (image_path, gt_path, metadata) pairs from
+    df_dataset.csv and the actual file system.
 
-    Seuls les patients avec segmentations/ non vide sont retenus.
+    Only patients with a non-empty segmentations/ folder are retained.
 
     Returns
     -------
-    list de dicts avec clés :
+    list of dicts with keys:
         image_path, gt_path, Patient_Name, DS_Origin,
         Pathological_Group, ED_or_ES
     """
     df = pd.read_csv(df_dataset_path)
 
-    # Filtres optionnels
+    # Optional filters
     if filter_ds_origin is not None:
         df = df[df['DS_Origin'].isin(filter_ds_origin)]
     if filter_pathological_group is not None:
         df = df[df['Pathological_Group'].isin(filter_pathological_group)]
 
-    # Construire la liste des fichiers
+    # Build the file list
     records = []
     missing_patients = 0
 
@@ -148,7 +185,7 @@ def build_file_list(
             missing_patients += 1
             continue
 
-        # Apparier les images et les segmentations par nom de fichier
+        # Match images and segmentations by filename
         img_names = {os.path.basename(p): p for p in img_paths}
         seg_names = {os.path.basename(p): p for p in seg_paths}
         common    = sorted(set(img_names) & set(seg_names))
@@ -168,25 +205,28 @@ def build_file_list(
             })
 
     if missing_patients > 0:
-        print(f"[dataset] {missing_patients} patients ignorés (dossiers manquants)")
-    print(f"[dataset] {len(records)} slices chargées")
+        print(f"[dataset] {missing_patients} patients skipped (missing folders)")
+    print(f"[dataset] {len(records)} slices loaded")
     return records
 
 
-# ── Dataset PyTorch ───────────────────────────────────────────────────────────
+# -- PyTorch Dataset -----------------------------------------------------------
 
 class SegDataset(Dataset):
     """
-    Dataset PyTorch chargant les paires (image RGB, masque GT).
+    PyTorch Dataset loading (RGB image, GT mask) pairs.
 
     Parameters
     ----------
     records : list[dict]
-        Sortie de build_file_list().
+        Output of build_file_list().
     augment : bool
-        Appliquer l'augmentation (True pour training, False pour inférence).
+        Apply augmentation (True for training, False for inference).
     n_classes : int
-        Nombre de classes.
+        Number of classes.
+    class_remap : dict | None
+        Optional class remapping dict passed to _map_classes_for_dataset().
+        If None, uses the default cardiac remapping.
     """
 
     def __init__(
@@ -194,10 +234,12 @@ class SegDataset(Dataset):
         records: list[dict],
         augment: bool = True,
         n_classes: int = 5,
+        class_remap: Optional[dict] = None,
     ):
-        self.records   = records
-        self.augment   = augment
-        self.n_classes = n_classes
+        self.records     = records
+        self.augment     = augment
+        self.n_classes   = n_classes
+        self.class_remap = class_remap
 
     def __len__(self) -> int:
         return len(self.records)
@@ -205,29 +247,31 @@ class SegDataset(Dataset):
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, dict]:
         rec = self.records[idx]
 
-        # Charger image (H,W,3) uint8
+        # Load image (H,W,3) uint8
         image = cv2.imread(rec['image_path'], cv2.IMREAD_COLOR)
         if image is None:
-            raise FileNotFoundError(f"Image introuvable : {rec['image_path']}")
-        image = image.astype(np.float32) / 255.0   # → [0, 1]
+            raise FileNotFoundError(f"Image not found: {rec['image_path']}")
+        image = image.astype(np.float32) / 255.0   # -> [0, 1]
 
-        # Charger masque GT (H,W) uint8
+        # Load GT mask (H,W) uint8
         mask = cv2.imread(rec['gt_path'], cv2.IMREAD_GRAYSCALE)
         if mask is None:
-            raise FileNotFoundError(f"Masque GT introuvable : {rec['gt_path']}")
-        # Clipper au nombre de classes
+            raise FileNotFoundError(f"GT mask not found: {rec['gt_path']}")
+        # Clip to number of classes
         mask = np.clip(mask, 0, self.n_classes - 1)
-        # Mapper les classes APHM (2,3,4 → 2) pour uniformité
-        mask = _map_classes_for_dataset(mask, rec.get('DS_Origin', 'ACDC'))
+        # Remap classes for uniformity
+        mask = _map_classes_for_dataset(
+            mask, rec.get('DS_Origin', 'ACDC'), class_remap=self.class_remap
+        )
 
         # Augmentation
         if self.augment:
             image, mask = _augment(image, mask)
 
-        # → Tenseurs PyTorch
-        # image : (3, H, W) float32
+        # -> PyTorch Tensors
+        # image: (3, H, W) float32
         img_tensor  = torch.from_numpy(image.transpose(2, 0, 1))
-        # mask  : (H, W) int64
+        # mask: (H, W) int64
         mask_tensor = torch.from_numpy(mask.astype(np.int64))
 
         return img_tensor, mask_tensor, rec
@@ -247,11 +291,19 @@ def build_dataloader(
     n_classes: int = 5,
     num_workers: int = 4,
     shuffle: bool = True,
+    class_remap: Optional[dict] = None,
 ) -> DataLoader:
     """
-    Construit un DataLoader à partir d'une liste de records.
+    Build a DataLoader from a list of records.
+
+    Parameters
+    ----------
+    class_remap : dict | None
+        Optional class remapping dict forwarded to SegDataset.
     """
-    dataset = SegDataset(records, augment=augment, n_classes=n_classes)
+    dataset = SegDataset(
+        records, augment=augment, n_classes=n_classes, class_remap=class_remap,
+    )
     return DataLoader(
         dataset,
         batch_size=batch_size,

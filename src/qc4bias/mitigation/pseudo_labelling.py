@@ -3,8 +3,8 @@ import pandas as pd
 import numpy as np
 
 
-#TODO: fonction qui prend une liste de noms de modèles en entrée, fait l'inférence, sauvegarde chaque sortie particulière
-# ainsi que la moyenne des deux. Puis se sert du contrôle retenu pour effectuer les sauvegardes. 
+# TODO: function that takes a list of model names, runs inference, saves each output
+# as well as the average of two. Then uses the retained QC control for saving.
 
 
     
@@ -13,7 +13,7 @@ def GeneratePseudoWithQC(step, qc_2D, qc_3D, criteria, df_current_pseudo, experi
     
     qc_2D_criteria, qc_3D_criteria = ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D)
      
-     # Load currently existing pseudo-annotations
+     # Load currently existing pseudo-annotations (exclude from new selection)
      
     if not df_current_pseudo.empty:
        exclude_pseudo = list(df_current_pseudo['Path']) 
@@ -150,17 +150,17 @@ def ApplyCriterion(df, criterion):
     
 
     
-def ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D):
+def ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D, metric_column='DSC class1'):
 
     df_3D, df_2D = qc_3D.copy(), qc_2D.copy()
     
     if criteria['gap HCM'] > 0:
-        df_2D.loc[df_2D['Pathological_Group'].isin(['HCM', 'Pheno', 'Other']), 'DSC Myo'] -= criteria['gap HCM']
-        df_3D.loc[df_3D['Pathological_Group'].isin(['HCM', 'Pheno', 'Other']), 'DSC Myo'] -= criteria['gap HCM']
+        df_2D.loc[df_2D['Pathological_Group'].isin(['HCM', 'Pheno', 'Other']), metric_column] -= criteria['gap HCM']
+        df_3D.loc[df_3D['Pathological_Group'].isin(['HCM', 'Pheno', 'Other']), metric_column] -= criteria['gap HCM']
 
     if criteria['gap ES'] > 0:
-        df_2D.loc[df_2D['ED_or_ES'].isin(['ES']), 'DSC Myo'] += criteria['gap ES']
-        df_3D.loc[df_3D['ED_or_ES'].isin(['ES']), 'DSC Myo'] += criteria['gap ES']
+        df_2D.loc[df_2D['ED_or_ES'].isin(['ES']), metric_column] += criteria['gap ES']
+        df_3D.loc[df_3D['ED_or_ES'].isin(['ES']), metric_column] += criteria['gap ES']
     
     exclude_groups = criteria['Groups']
     exclude_DS = criteria['DS_Origin']
@@ -216,7 +216,7 @@ def ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D):
         
     return df_2D, df_3D 
 
-def DynamicQCFiltering(qc_2D, qc_3D, level='2D', variable='DSC Myo', n_max=100):
+def DynamicQCFiltering(qc_2D, qc_3D, level='2D', variable='DSC class1', n_max=100):
     
     if level == '2D':
         df = qc_2D.copy()

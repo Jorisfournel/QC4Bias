@@ -4,44 +4,42 @@ import matplotlib.pyplot as plt
 
 def calculate_snr_frequency_domain(image):
     """
-    Calcule le rapport signal sur bruit (SNR) dans le domaine fréquentiel pour une image donnée.
-    
+    Calculate the signal-to-noise ratio (SNR) in the frequency domain for a given image.
+
     Args:
-    - image : Image numpy array (2D).
-    
+        image : 2D numpy array.
+
     Returns:
-    - SNR : Rapport signal sur bruit dans le domaine fréquentiel.
+        SNR : Signal-to-noise ratio in the frequency domain.
     """
-    
-    # Étape 1 : Appliquer la transformée de Fourier à l'image
-    # La fonction np.fft.fft2 effectue la transformée de Fourier bidimensionnelle
+
+    # Step 1: Apply 2D Fourier transform
     f_transform = np.fft.fft2(image)
-    
-    # Étape 2 : Déplacement du zéro fréquentiel au centre de l'image (facultatif, pour visualisation)
+
+    # Step 2: Shift zero frequency to image centre (for analysis)
     f_transform_shifted = np.fft.fftshift(f_transform)
-    
-    # Étape 3 : Calcul de la magnitude (puissance de chaque fréquence)
+
+    # Step 3: Compute magnitude (power at each frequency)
     magnitude = np.abs(f_transform_shifted)
-    
-    # Étape 4 : Appliquer un masque pour extraire les basses fréquences (signal) et les hautes fréquences (bruit)
-    # Par exemple, on peut dire que le bruit se situe dans les hautes fréquences et le signal dans les basses fréquences
+
+    # Step 4: Mask to separate low frequencies (signal) and high frequencies (noise)
     rows, cols = image.shape
     center_row, center_col = rows // 2, cols // 2
-    
-    # Création d'un masque pour extraire les basses fréquences (zone centrale)
-    radius = 30  # Vous pouvez ajuster le rayon pour changer la zone des basses fréquences
+
+    # Mask for low-frequency region (central area)
+    radius = 30  # Adjustable radius for low-frequency zone
     y, x = np.ogrid[:rows, :cols]
     mask = (x - center_col)**2 + (y - center_row)**2 <= radius**2
-    
-    # Séparer signal (basses fréquences) et bruit (hautes fréquences)
+
+    # Separate signal (low freq) and noise (high freq)
     signal_freq = magnitude * mask
     noise_freq = magnitude * (1 - mask)
-    
-    # Étape 5 : Calculer la puissance du signal et du bruit
+
+    # Step 5: Compute signal and noise power
     signal_power = np.mean(signal_freq**2)
     noise_power = np.std(noise_freq**2)
-    
-    # Étape 6 : Calcul du SNR
-    snr = signal_power / noise_power if noise_power > 0 else np.inf  # Pour éviter la division par zéro
-    
+
+    # Step 6: Compute SNR
+    snr = signal_power / noise_power if noise_power > 0 else np.inf
+
     return snr

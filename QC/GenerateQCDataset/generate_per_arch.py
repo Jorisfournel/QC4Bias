@@ -1,31 +1,31 @@
 """
-Génération de masques de qualité variable pour UNE architecture donnée.
+Generate variable-quality masks for ONE given architecture.
 
-Stratégie :
-──────────────────────────────────────────────────────────────────────────────
-Phase 1 – Variance maximale (target DSC variable)
-    Le modèle est initialisé aléatoirement.
-    On l'entraîne avec DiceLossTarget(target=t) où t est décidé adaptativement.
-    • Epochs 0..DENSE_SAMPLING_EPOCHS : sauvegarde toutes les N_DENSE_INTERVAL epochs
-      (modèle non convergé → DSC très variable, couvre toute la plage).
-    • Ensuite : sauvegarde toutes les N_SPARSE_INTERVAL epochs.
-    On répète avec différents targets (issus du HistogramTracker) jusqu'à
-    remplissage suffisant ou épuisement de MAX_TARGET_PHASES phases.
+Strategy:
+------------------------------------------------------------------------------
+Phase 1 -- Maximum variance (variable target DSC)
+    The model is randomly initialized.
+    It is trained with DiceLossTarget(target=t) where t is decided adaptively.
+    - Epochs 0..DENSE_SAMPLING_EPOCHS: save every N_DENSE_INTERVAL epochs
+      (unconverged model -> very variable DSC, covers the full range).
+    - Then: save every N_SPARSE_INTERVAL epochs.
+    Repeat with different targets (from HistogramTracker) until sufficient
+    filling or exhaustion of MAX_TARGET_PHASES phases.
 
-Phase 2 – Haute qualité (WeightedBceDiceLoss)
-    Ré-entraînement à partir des poids finaux de la Phase 1.
-    Objectif : remplir les bins hauts (DSC > 0.7).
-    Sauvegarde toutes les N_HIGH_INTERVAL epochs.
+Phase 2 -- High quality (WeightedBceDiceLoss)
+    Re-training from Phase 1 final weights.
+    Goal: fill high bins (DSC > 0.7).
+    Save every N_HIGH_INTERVAL epochs.
 
-Après chaque salve de prédictions :
-    → Calcul des métriques 2D
-    → Mise à jour du HistogramTracker
-    → Mise à jour du dataframe CSV de l'architecture
-    → Sauvegarde PNG des prédictions
-    → Vérification du critère d'arrêt
-──────────────────────────────────────────────────────────────────────────────
+After each prediction batch:
+    -> Compute 2D metrics
+    -> Update HistogramTracker
+    -> Update architecture CSV dataframe
+    -> Save prediction PNGs
+    -> Check stopping criterion
+------------------------------------------------------------------------------
 
-Usage (appelé par run_all.py) :
+Usage (called by run_all.py):
     generate_for_arch(arch, encoder_name, encoder_weights, records, df_meta,
                       output_dir, cfg)
 """
@@ -41,27 +41,27 @@ import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader
 
-# Ajouter le dossier parent au path pour pouvoir importer depuis QC4Bias
+# Add parent folder to path to import from QC4Bias
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'QC4Bias', 'src')))
 
 from losses import DiceLossTarget, WeightedBceDiceLoss, dice_metric
 from dataset import SegDataset, build_dataloader
-from metrics import infer_and_compute_metrics
+from metrics import infer_and_compute_metrics, compute_metrics_3d
 from histogram_tracker import HistogramTracker
 
 
-# ── Constantes de sampling ────────────────────────────────────────────────────
+# -- Sampling constants --------------------------------------------------------
 
-N_DENSE_INTERVAL  = 2   # sauvegarder toutes les 2 epochs en phase dense
-N_SPARSE_INTERVAL = 8   # sauvegarder toutes les 8 epochs en phase sparse
-N_HIGH_INTERVAL   = 10  # sauvegarder toutes les 10 epochs en phase haute qualité
+N_DENSE_INTERVAL  = 2   # save every 2 epochs in dense phase
+N_SPARSE_INTERVAL = 8   # save every 8 epochs in sparse phase
+N_HIGH_INTERVAL   = 10  # save every 10 epochs in high quality phase
 
 
-# ── Chargement du modèle SMP ──────────────────────────────────────────────────
+# -- SMP model loading ---------------------------------------------------------
 
 def _build_model(arch: str, encoder_name: str, encoder_weights: str,
                  n_classes: int) -> nn.Module:
-    """Instancie un modèle SMP frais."""
+    """Instantiate a fresh SMP model."""
     from qc4bias.segmentation.models.pytorch_models import get_seg_model_pytorch
     return get_seg_model_pytorch(
         arch=arch,
@@ -72,13 +72,13 @@ def _build_model(arch: str, encoder_name: str, encoder_weights: str,
     )
 
 
-# ── Sauvegarde d'une salve de prédictions ─────────────────────────────────────
+# -- Saving a prediction batch and updating the DF ----------------------------
 
-def _save_salve_and_update_df(
+def _save_batch_and_update_df(
     model: nn.Module,
     records: list[dict],
     device,
-    salve_dir: str,
+    batch_dir: str,
     arch: str,
     encoder_name: str,
     epoch: int,
@@ -93,44 +93,67 @@ def _save_salve_and_update_df(
     only_new_bins: bool = False,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    1. Inférence sur tous les records.
-    2. Suivi par image : détecte les paires (image, bin) nouvelles.
-    3. Sauvegarde des prédictions PNG (toutes, ou seulement les nouvelles).
-    4. Mise à jour du HistogramTracker avec les masques sauvegardés.
-    5. Retourne (df_arch, df_minimal) mis à jour.
+    1. Run inference on all records.
+    2. Per-image tracking: detect new (image, bin) pairs.
+    3. Save prediction PNGs (all, or only the new ones).
+    4. Update the HistogramTracker with saved masks.
+    5. Return updated (df_arch, df_minimal).
 
     Parameters
     ----------
     df_minimal : pd.DataFrame
-        DF contenant une entrée par (image, bin) unique — le DF équilibré minimal.
+        DF containing one entry per unique (image, bin) -- the balanced minimal DF.
     only_new_bins : bool
-        Si True, ne sauvegarde (PNG + df_arch) que les masques dont le bin est
-        nouveau pour cette image. Évite les doublons (image, bin) dans df_arch.
-        Si False, sauvegarde tout mais alimente df_minimal uniquement avec
-        les paires nouvelles.
+        If True, only save (PNG + df_arch) masks whose bin is new for that image.
+        Avoids (image, bin) duplicates in df_arch.
+        If False, save everything but only feed df_minimal with new pairs.
 
     Returns
     -------
-    (df_arch, df_minimal) mis à jour
+    Updated (df_arch, df_minimal)
     """
-    os.makedirs(salve_dir, exist_ok=True)
+    os.makedirs(batch_dir, exist_ok=True)
 
-    # Inférence + métriques
+    # Inference + metrics
     results = infer_and_compute_metrics(
         model, records, device, n_classes=n_classes, batch_size=batch_size
     )
 
-    # ── Pré-calcul des DSC et chemins images ────────────────────────────────
+    # -- Pre-compute DSC values and image paths --------------------------------
     image_paths_all = [res['image_path'] for res in results]
     dsc_primary_all = [res.get(f'dc_class{primary_class}', 0.0) for res in results]
 
-    # Vérification par image : quelles paires (image, bin) sont nouvelles ?
+    # Multi-class DSC extraction for all tracked classes
+    tracked_classes = tracker.tracked_classes
+
+    # Per-image check: which (image, bin) pairs are new?
     is_new = tracker.check_and_register_image_bins(image_paths_all, dsc_primary_all)
 
-    # ── Sauvegarde sélective + construction des lignes DF ──────────────────
+    # -- Compute 3D (volumetric) metrics per patient ---------------------------
+    # Group results by patient, stack slices, compute volumetric DSC/MVSF.
+    patient_3d: dict[str, dict] = {}
+    patient_slices: dict[str, list] = {}
+    for res in results:
+        pid = res.get('Patient_Name', '')
+        if pid not in patient_slices:
+            patient_slices[pid] = []
+        patient_slices[pid].append(res)
+
+    for pid, slices in patient_slices.items():
+        preds_3d = [s['pred_array'] for s in slices]
+        gts_3d   = []
+        for s in slices:
+            gt = cv2.imread(s['gt_path'], cv2.IMREAD_GRAYSCALE)
+            if gt is None:
+                gt = np.zeros_like(preds_3d[0], dtype=np.uint8)
+            gts_3d.append(np.clip(gt, 0, n_classes - 1).astype(np.uint8))
+        m3d = compute_metrics_3d(preds_3d, gts_3d, n_classes=n_classes)
+        patient_3d[pid] = m3d
+
+    # -- Selective saving + DF row construction --------------------------------
     rows_arch    = []
     rows_minimal = []
-    dsc_kept     = []   # DSC des masques effectivement sauvegardés
+    dsc_kept_per_class: dict[int, list[float]] = {cls: [] for cls in tracked_classes}
 
     for i, res in enumerate(results):
         pred = res.pop('pred_array')  # (H, W) uint8
@@ -140,7 +163,7 @@ def _save_salve_and_update_df(
             continue
 
         img_basename = os.path.basename(res['image_path'])
-        pred_path    = os.path.join(salve_dir, img_basename)
+        pred_path    = os.path.join(batch_dir, img_basename)
         cv2.imwrite(pred_path, pred)
 
         row = {
@@ -163,22 +186,31 @@ def _save_salve_and_update_df(
             row[f'mvsf_class{c}'] = res.get(f'mvsf_class{c}', 0.0)
         row['mean_dc'] = res.get('mean_dc', 0.0)
 
+        # 3D metrics for this patient (same for every slice of the patient)
+        pid = res.get('Patient_Name', '')
+        m3d = patient_3d.get(pid, {})
+        for c in range(n_classes):
+            row[f'dc3d_class{c}']   = m3d.get(f'dc_class{c}', 0.0)
+            row[f'mvsf3d_class{c}'] = m3d.get(f'mvsf_class{c}', 0.0)
+        row['mean_dc3d'] = m3d.get('mean_dc', 0.0)
+
         rows_arch.append(row)
-        dsc_kept.append(dsc_primary_all[i])
+        for cls in tracked_classes:
+            dsc_kept_per_class[cls].append(res.get(f'dc_class{cls}', 0.0))
 
         if is_new[i]:
             rows_minimal.append(row)
 
-    # ── Mise à jour de l'histogramme (uniquement les masques sauvegardés) ──
-    tracker.update(dsc_kept)
-    tracker.record_salve(
+    # -- Update histogram (only with saved masks) -----------------------------
+    tracker.update(dsc_kept_per_class)
+    tracker.record_batch(
         epoch=epoch,
         phase=phase,
         target_dsc=target_dsc,
-        n_new=len(dsc_kept),
+        n_new=len(dsc_kept_per_class[primary_class]),
     )
 
-    # ── Mise à jour des dataframes ─────────────────────────────────────────
+    # -- Update dataframes -----------------------------------------------------
     if rows_arch:
         df_arch    = pd.concat([df_arch,    pd.DataFrame(rows_arch)],    ignore_index=True)
     if rows_minimal:
@@ -187,7 +219,7 @@ def _save_salve_and_update_df(
     return df_arch, df_minimal
 
 
-# ── Entraînement d'une epoch ──────────────────────────────────────────────────
+# -- Training one epoch --------------------------------------------------------
 
 def _train_one_epoch(
     model: nn.Module,
@@ -198,17 +230,17 @@ def _train_one_epoch(
     n_steps: int | None = None,
 ) -> float:
     """
-    Entraîne le modèle pour une epoch.
+    Train the model for one epoch.
 
     Parameters
     ----------
     n_steps : int | None
-        Si précisé, limite le nombre de batches (utile pour la phase dense
-        initiale où l'on ne veut pas dépenser trop de temps par epoch).
+        If specified, limit the number of batches (useful for the initial dense
+        phase where we don't want to spend too much time per epoch).
 
     Returns
     -------
-    float — loss moyenne sur l'epoch
+    float -- average loss over the epoch
     """
     model.train()
     total_loss = 0.0
@@ -233,7 +265,7 @@ def _train_one_epoch(
     return total_loss / max(count, 1)
 
 
-# ── Découpage du dataset pour la Phase 1 ─────────────────────────────────────
+# -- Dataset splitting for Phase 1 --------------------------------------------
 
 def _split_records(
     records: list[dict],
@@ -241,20 +273,20 @@ def _split_records(
     train_values: list[str] | None,
 ) -> tuple[list[dict], list[dict]]:
     """
-    Divise records en deux sous-ensembles selon un critère de métadonnées.
+    Split records into two subsets based on a metadata criterion.
 
     Parameters
     ----------
-    split_key    : clé du dict (ex. 'Pathological_Group', 'DS_Origin')
-    train_values : valeurs incluses dans le groupe A (ex. ['Healthy'])
+    split_key    : dict key (e.g. 'Pathological_Group', 'DS_Origin')
+    train_values : values included in group A (e.g. ['Healthy'])
 
     Returns
     -------
     (records_A, records_B)
-        records_A → correspondant à train_values  (entraînement Phase 1A)
-        records_B → tout le reste                 (entraînement Phase 1B)
-    Si split_key/train_values sont None ou si l'un des groupes est vide :
-        retourne (records, []) → pas de split, comportement standard.
+        records_A -> matching train_values  (training Phase 1A)
+        records_B -> everything else        (training Phase 1B)
+    If split_key/train_values are None or if one group is empty:
+        returns (records, []) -> no split, standard behavior.
     """
     if not split_key or not train_values:
         return records, []
@@ -287,18 +319,18 @@ def _run_phase1_subphase(
     only_new_bins: bool,
 ) -> tuple[pd.DataFrame, pd.DataFrame, int]:
     """
-    Exécute une sous-phase de la Phase 1 :
-    - Entraîne un nouveau modèle sur train_records.
-    - Sauvegarde les prédictions sur infer_records (données non vues → erreurs réalistes).
+    Execute a sub-phase of Phase 1:
+    - Train a new model on train_records.
+    - Save predictions on infer_records (unseen data -> realistic errors).
 
     Returns
     -------
-    (df_arch, df_minimal, global_epoch) mis à jour.
+    Updated (df_arch, df_minimal, global_epoch).
     """
     n_epochs = getattr(cfg, 'PHASE1_EPOCHS_PER_SUBPHASE', None) or cfg.N_EPOCHS_HIGH_QUALITY
 
-    print(f"\n[{model_id}] ── Phase 1{sub_label} : "
-          f"train={len(train_records):,} / inférence={len(infer_records):,} ──")
+    print(f"\n[{model_id}] -- Phase 1{sub_label}: "
+          f"train={len(train_records):,} / inference={len(infer_records):,} --")
     print(f"           {tracker.summary()}")
 
     model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
@@ -324,11 +356,11 @@ def _run_phase1_subphase(
         interval = N_DENSE_INTERVAL if is_dense else N_HIGH_INTERVAL
 
         if local_epoch % interval == 0:
-            salve_name = f"epoch{global_epoch:04d}_p1{sub_label.lower()}"
-            salve_dir  = os.path.join(pred_root, salve_name)
+            batch_name = f"epoch{global_epoch:04d}_p1{sub_label.lower()}"
+            batch_dir  = os.path.join(pred_root, batch_name)
 
-            df_arch, df_minimal = _save_salve_and_update_df(
-                model, infer_records, device, salve_dir,
+            df_arch, df_minimal = _save_batch_and_update_df(
+                model, infer_records, device, batch_dir,
                 arch, encoder_name, global_epoch, 1.0,
                 phase=f'high_{sub_label.lower()}',
                 n_classes=cfg.N_CLASSES,
@@ -345,14 +377,14 @@ def _run_phase1_subphase(
             tracker.save(hist_path)
             fig_path = os.path.join(fig_dir, f'hist_epoch{global_epoch:04d}_p1{sub_label.lower()}.png')
             tracker.plot_history(fig_path,
-                                 title=f'{model_id} – epoch {global_epoch} [P1{sub_label}]')
+                                 title=f'{model_id} - epoch {global_epoch} [P1{sub_label}]')
 
             print(f"  epoch {global_epoch:4d}  loss={loss:.4f}  {tracker.summary()}")
-            print(f"           DF  → {df_path}  ({len(df_arch):,} lignes)"
+            print(f"           DF  -> {df_path}  ({len(df_arch):,} rows)"
                   f"  Minimal={len(df_minimal):,}")
 
             if tracker.is_balanced():
-                print(f"[{model_id}] Histogramme équilibré → arrêt Phase 1{sub_label}.")
+                print(f"[{model_id}] Histogram balanced -> stopping Phase 1{sub_label}.")
                 break
 
         global_epoch += 1
@@ -364,7 +396,7 @@ def _run_phase1_subphase(
     return df_arch, df_minimal, global_epoch
 
 
-# ── Fonction principale ───────────────────────────────────────────────────────
+# -- Main function -------------------------------------------------------------
 
 def generate_for_arch(
     arch: str,
@@ -372,30 +404,30 @@ def generate_for_arch(
     encoder_weights: str,
     records: list[dict],
     output_dir: str,
-    cfg,                  # objet config (le module config.py importé)
+    cfg,                  # config object (the imported config.py module)
     skip_phase1: bool = False,
 ) -> pd.DataFrame:
     """
-    Génère des masques de qualité variable pour une architecture.
+    Generate variable-quality masks for one architecture.
 
     Parameters
     ----------
     arch, encoder_name, encoder_weights : str
-        Définition de l'architecture.
+        Architecture definition.
     records : list[dict]
-        Couples image/GT issus de build_file_list().
+        Image/GT pairs from build_file_list().
     output_dir : str
-        Dossier racine de sortie.
+        Root output folder.
     cfg : module
-        Module config.py importé.
+        Imported config.py module.
     skip_phase1 : bool
-        Si True, saute la Phase 1 et reprend à partir de Phase 2.
-        Utilisé avec --resume pour continuer une génération interrompue à Phase 2.
+        If True, skip Phase 1 and resume from Phase 2.
+        Used with --resume to continue an interrupted generation at Phase 2.
 
     Returns
     -------
     pd.DataFrame
-        Dataframe de toutes les prédictions générées, prêt à être sauvegardé.
+        Dataframe of all generated predictions, ready to be saved.
     """
     model_id         = f"{arch}_{encoder_name}"
     only_new_bins    = getattr(cfg, 'ONLY_NEW_BINS', False)
@@ -411,9 +443,9 @@ def generate_for_arch(
     os.makedirs(os.path.dirname(hist_path), exist_ok=True)
     os.makedirs(fig_dir, exist_ok=True)
 
-    # ── Reprise éventuelle ────────────────────────────────────────────────
+    # -- Resume if applicable --------------------------------------------------
     if os.path.exists(df_path):
-        print(f"[{model_id}] Reprise : chargement du dataframe existant.")
+        print(f"[{model_id}] Resuming: loading existing dataframe.")
         df_arch = pd.read_csv(df_path)
     else:
         df_arch = pd.DataFrame()
@@ -424,47 +456,49 @@ def generate_for_arch(
         df_minimal = pd.DataFrame()
 
     if os.path.exists(hist_path):
-        print(f"[{model_id}] Reprise : chargement de l'histogramme existant.")
+        print(f"[{model_id}] Resuming: loading existing histogram.")
         tracker = HistogramTracker.load(hist_path)
     else:
+        tracked_classes = getattr(cfg, 'TRACKED_CLASSES', [cfg.PRIMARY_CLASS_FOR_BALANCE])
         tracker = HistogramTracker(
             n_bins=cfg.N_BINS,
             min_count_per_bin=cfg.MIN_COUNT_PER_BIN,
             min_bin_coverage=cfg.MIN_BIN_COVERAGE,
             target_n_masks=cfg.N_TARGET_MASKS_PER_ARCH,
             primary_class=cfg.PRIMARY_CLASS_FOR_BALANCE,
+            tracked_classes=tracked_classes,
         )
 
-    # ── Device ────────────────────────────────────────────────────────────
+    # -- Device ----------------------------------------------------------------
     device = torch.device(f'{cfg.DEVICE}:{cfg.GPU_ID}'
                           if cfg.DEVICE == 'cuda' else 'cpu')
-    print(f"[{model_id}] Device : {device}")
+    print(f"[{model_id}] Device: {device}")
 
-    # ── Dataset / DataLoader (complet, pour Phase 2) ─────────────────────
+    # -- Dataset / DataLoader (full, for Phase 2) ------------------------------
     train_loader = build_dataloader(
         records, batch_size=cfg.BATCH_SIZE,
         augment=True, n_classes=cfg.N_CLASSES, shuffle=True, num_workers=4
     )
 
-    # ── Découpage optionnel pour Phase 1 ──────────────────────────────────
+    # -- Optional splitting for Phase 1 ---------------------------------------
     split_key    = getattr(cfg, 'PHASE1_SPLIT_KEY',     None)
     split_values = getattr(cfg, 'PHASE1A_TRAIN_VALUES', None)
     records_A, records_B = _split_records(records, split_key, split_values)
 
     global_epoch = 0
 
-    # ═══════════════════════════════════════════════════════════════════════
-    # PHASE 1 : WeightedBceDiceLoss depuis initialisation aléatoire
-    #   • Sans split : train et inférence sur tout le dataset (comportement original).
-    #   • Avec split : deux sous-phases avec train/inférence inversés pour générer
-    #     des erreurs réalistes (le modèle n'a pas vu le groupe d'inférence).
-    # ═══════════════════════════════════════════════════════════════════════
+    # ==========================================================================
+    # PHASE 1: WeightedBceDiceLoss from random initialization
+    #   - Without split: train and inference on the full dataset (original behavior).
+    #   - With split: two sub-phases with swapped train/inference to generate
+    #     realistic errors (the model has not seen the inference group).
+    # ==========================================================================
     if not skip_phase1:
-        print(f"\n[{model_id}] ══ PHASE 1 : Haute qualité depuis init aléatoire ══")
+        print(f"\n[{model_id}] == PHASE 1: High quality from random init ==")
         print(f"           {tracker.summary()}")
 
         if records_B:
-            # ── Mode split : Phase 1A puis 1B ─────────────────────────────────
+            # -- Split mode: Phase 1A then 1B ----------------------------------
             for sub_label, train_recs, infer_recs in [
                 ('A', records_A, records_B),
                 ('B', records_B, records_A),
@@ -494,7 +528,7 @@ def generate_for_arch(
                 )
 
         else:
-            # ── Mode standard : train ET inférence sur tout le dataset ────────
+            # -- Standard mode: train AND inference on the full dataset ---------
             model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
             model = model.to(device)
 
@@ -514,11 +548,11 @@ def generate_for_arch(
                 interval = N_DENSE_INTERVAL if is_dense else N_HIGH_INTERVAL
 
                 if local_epoch % interval == 0:
-                    salve_name = f"epoch{global_epoch:04d}_hq"
-                    salve_dir  = os.path.join(pred_root, salve_name)
+                    batch_name = f"epoch{global_epoch:04d}_hq"
+                    batch_dir  = os.path.join(pred_root, batch_name)
 
-                    df_arch, df_minimal = _save_salve_and_update_df(
-                        model, records, device, salve_dir,
+                    df_arch, df_minimal = _save_batch_and_update_df(
+                        model, records, device, batch_dir,
                         arch, encoder_name, global_epoch, 1.0,
                         phase='high',
                         n_classes=cfg.N_CLASSES,
@@ -535,14 +569,14 @@ def generate_for_arch(
                     tracker.save(hist_path)
                     fig_path = os.path.join(fig_dir, f'hist_epoch{global_epoch:04d}_hq.png')
                     tracker.plot_history(fig_path,
-                                         title=f'{model_id} – epoch {global_epoch} [hq]')
+                                         title=f'{model_id} - epoch {global_epoch} [hq]')
 
                     print(f"  epoch {global_epoch:4d}  loss={loss:.4f}  {tracker.summary()}")
-                    print(f"           DF  → {df_path}  ({len(df_arch):,} lignes)"
+                    print(f"           DF  -> {df_path}  ({len(df_arch):,} rows)"
                           f"  Minimal={len(df_minimal):,}")
 
                     if tracker.is_balanced():
-                        print(f"[{model_id}] Histogramme équilibré → arrêt Phase 1.")
+                        print(f"[{model_id}] Histogram balanced -> stopping Phase 1.")
                         break
 
                 global_epoch += 1
@@ -551,23 +585,23 @@ def generate_for_arch(
             if cfg.DEVICE == 'cuda':
                 torch.cuda.empty_cache()
 
-    # ═══════════════════════════════════════════════════════════════════════
-    # PHASE 2 : Targets adaptatifs depuis un réseau neuf
-    # Nouveau modèle : la Phase 1 a servi à explorer ; la Phase 2 doit
-    # cibler précisément les bins vides avec un réseau non biaisé.
-    # ═══════════════════════════════════════════════════════════════════════
-    print(f"\n[{model_id}] ══ PHASE 2 : Targets adaptatifs (nouveau réseau) ══")
+    # ==========================================================================
+    # PHASE 2: Adaptive targets from a fresh network
+    # New model: Phase 1 served for exploration; Phase 2 must precisely target
+    # empty bins with an unbiased network.
+    # ==========================================================================
+    print(f"\n[{model_id}] == PHASE 2: Adaptive targets (new network) ==")
     print(f"           {tracker.summary()}")
 
-    # Nouveau réseau vierge (la Phase 1 — quelle que soit sa forme — a déjà
-    # libéré son modèle ; on crée ici un 3e réseau non biaisé).
+    # Fresh network (Phase 1 -- whatever its form -- already released its model;
+    # we create a 3rd unbiased network here).
     if cfg.DEVICE == 'cuda':
         torch.cuda.empty_cache()
     model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
     model = model.to(device)
 
-    # ── Détection de blocage en Phase 2 ────────────────────────────────────────
-    # Si le même target persiste > MAX_PHASES_SAME_TARGET, on ajoute stochasticité
+    # -- Blockage detection in Phase 2 -----------------------------------------
+    # If the same target persists > MAX_PHASES_SAME_TARGET, add stochasticity
     max_same_target = getattr(cfg, 'MAX_PHASES_SAME_TARGET', 5)
     prev_target = None
     same_target_count = 0
@@ -576,22 +610,22 @@ def generate_for_arch(
     while not tracker.is_balanced():
         current_target = tracker.next_target_dsc()
 
-        # ── Détection de blocage : même target répété ──────────────────────────
+        # -- Blockage detection: same target repeated --------------------------
         if current_target == prev_target:
             same_target_count += 1
             if same_target_count >= max_same_target:
-                print(f"\n⚠️  [{model_id}] BLOCAGE DÉTECTÉ : target={current_target:.2f} répété {same_target_count} phases")
-                print(f"    Action : réinit poids + stochasticité")
+                print(f"\n[WARNING] [{model_id}] BLOCKAGE DETECTED: target={current_target:.2f} repeated {same_target_count} phases")
+                print(f"    Action: reinit weights + stochasticity")
 
-                # Réinitialiser les poids du modèle pour explorer différemment
+                # Reinitialize model weights to explore differently
                 model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
                 model = model.to(device)
-                same_target_count = 0  # Réinitialiser le compteur
+                same_target_count = 0  # Reset counter
 
-                # Ajouter stochasticité : perturbation aléatoire du target
-                stochastic_noise = np.random.uniform(-0.05, 0.05)  # ±0.05
+                # Add stochasticity: random perturbation of the target
+                stochastic_noise = np.random.uniform(-0.05, 0.05)  # +/-0.05
                 current_target = float(np.clip(current_target + stochastic_noise, 0.05, 0.95))
-                print(f"    Nouveau target = {current_target:.2f} (original + bruit stochastique)")
+                print(f"    New target = {current_target:.2f} (original + stochastic noise)")
         else:
             prev_target = current_target
             same_target_count = 1
@@ -612,11 +646,11 @@ def generate_for_arch(
                                     optimizer_adaptive, device)
 
             if local_epoch % N_SPARSE_INTERVAL == 0:
-                salve_name = f"epoch{global_epoch:04d}_tgt{current_target:.2f}"
-                salve_dir  = os.path.join(pred_root, salve_name)
+                batch_name = f"epoch{global_epoch:04d}_tgt{current_target:.2f}"
+                batch_dir  = os.path.join(pred_root, batch_name)
 
-                df_arch, df_minimal = _save_salve_and_update_df(
-                    model, records, device, salve_dir,
+                df_arch, df_minimal = _save_batch_and_update_df(
+                    model, records, device, batch_dir,
                     arch, encoder_name, global_epoch, current_target,
                     phase='target',
                     n_classes=cfg.N_CLASSES,
@@ -632,30 +666,30 @@ def generate_for_arch(
                 df_minimal.to_csv(df_minimal_path, index=False)
                 tracker.save(hist_path)
                 fig_path = os.path.join(fig_dir, f'hist_epoch{global_epoch:04d}_tgt.png')
-                tracker.plot_history(fig_path, title=f'{model_id} – epoch {global_epoch} [tgt={current_target:.2f}]')
+                tracker.plot_history(fig_path, title=f'{model_id} - epoch {global_epoch} [tgt={current_target:.2f}]')
 
                 n_rows = len(df_arch)
                 print(f"  epoch {global_epoch:4d}  loss={loss:.4f}  {tracker.summary()}")
-                print(f"           DF  → {df_path}  ({n_rows:,} lignes)  Minimal={len(df_minimal):,}")
+                print(f"           DF  -> {df_path}  ({n_rows:,} rows)  Minimal={len(df_minimal):,}")
 
                 if tracker.is_balanced():
-                    print(f"[{model_id}] Histogramme équilibré → arrêt Phase 2.")
+                    print(f"[{model_id}] Histogram balanced -> stopping Phase 2.")
                     break
 
                 if tracker.target_bins_filled(current_target):
-                    print(f"  Bins cibles pour target={current_target:.2f} remplis → prochain target.")
+                    print(f"  Target bins for target={current_target:.2f} filled -> next target.")
                     break
 
             global_epoch += 1
 
         phase_idx += 1
 
-    # ═══════════════════════════════════════════════════════════════════════
-    # PHASE 3 (optionnelle) : itération brute sur TARGET_DSC_SEQUENCE
-    # Activée via cfg.USE_TARGET_SEQUENCE = True
-    # ═══════════════════════════════════════════════════════════════════════
+    # ==========================================================================
+    # PHASE 3 (optional): brute-force iteration over TARGET_DSC_SEQUENCE
+    # Enabled via cfg.USE_TARGET_SEQUENCE = True
+    # ==========================================================================
     if not tracker.is_balanced() and getattr(cfg, 'USE_TARGET_SEQUENCE', False):
-        print(f"\n[{model_id}] ══ PHASE 3 : Itération brute TARGET_DSC_SEQUENCE ══")
+        print(f"\n[{model_id}] == PHASE 3: Brute-force TARGET_DSC_SEQUENCE ==")
         print(f"           {tracker.summary()}")
 
         criterion_seq = DiceLossTarget(
@@ -683,11 +717,11 @@ def generate_for_arch(
 
                 interval = N_DENSE_INTERVAL if is_dense else N_SPARSE_INTERVAL
                 if local_epoch % interval == 0:
-                    salve_name = f"epoch{global_epoch:04d}_seq{seq_target:.2f}"
-                    salve_dir  = os.path.join(pred_root, salve_name)
+                    batch_name = f"epoch{global_epoch:04d}_seq{seq_target:.2f}"
+                    batch_dir  = os.path.join(pred_root, batch_name)
 
-                    df_arch, df_minimal = _save_salve_and_update_df(
-                        model, records, device, salve_dir,
+                    df_arch, df_minimal = _save_batch_and_update_df(
+                        model, records, device, batch_dir,
                         arch, encoder_name, global_epoch, seq_target,
                         phase='sequence',
                         n_classes=cfg.N_CLASSES,
@@ -703,40 +737,40 @@ def generate_for_arch(
                     df_minimal.to_csv(df_minimal_path, index=False)
                     tracker.save(hist_path)
                     fig_path = os.path.join(fig_dir, f'hist_epoch{global_epoch:04d}_seq.png')
-                    tracker.plot_history(fig_path, title=f'{model_id} – epoch {global_epoch} [seq={seq_target:.2f}]')
+                    tracker.plot_history(fig_path, title=f'{model_id} - epoch {global_epoch} [seq={seq_target:.2f}]')
 
                     n_rows = len(df_arch)
                     print(f"  epoch {global_epoch:4d}  loss={loss:.4f}  {tracker.summary()}")
-                    print(f"           DF  → {df_path}  ({n_rows:,} lignes)  Minimal={len(df_minimal):,}")
+                    print(f"           DF  -> {df_path}  ({n_rows:,} rows)  Minimal={len(df_minimal):,}")
 
                     if tracker.is_balanced():
-                        print(f"[{model_id}] Histogramme équilibré → arrêt Phase 3.")
+                        print(f"[{model_id}] Histogram balanced -> stopping Phase 3.")
                         break
 
                 global_epoch += 1
 
-    # ═══════════════════════════════════════════════════════════════════════
-    # Finalisation
-    # ═══════════════════════════════════════════════════════════════════════
+    # ==========================================================================
+    # Finalization
+    # ==========================================================================
     df_arch.to_csv(df_path, index=False)
     df_minimal.to_csv(df_minimal_path, index=False)
     tracker.save(hist_path)
 
-    # Figure finale : historique complet
+    # Final figure: complete history
     fig_final = os.path.join(fig_dir, 'hist_final.png')
-    tracker.plot_history(fig_final, title=f'{model_id} – FINAL')
+    tracker.plot_history(fig_final, title=f'{model_id} - FINAL')
 
-    # Figure simple finale (pour comparaison rapide inter-architectures)
+    # Simple final figure (for quick cross-architecture comparison)
     fig_simple = os.path.join(fig_dir, 'hist_final_simple.png')
-    tracker.plot(fig_simple, title=f'{model_id} – FINAL')
+    tracker.plot(fig_simple, title=f'{model_id} - FINAL')
 
     min_b, avg_b, n_i = tracker.per_image_stats()
-    print(f"\n[{model_id}] Terminé. {tracker.summary()}")
-    print(f"  DF complet         : {df_path}  ({len(df_arch):,} lignes)")
-    print(f"  DF minimal         : {df_minimal_path}  ({len(df_minimal):,} lignes)")
-    print(f"  Couverture /image  : min={min_b} bins  avg={avg_b:.1f} bins  images={n_i:,}")
-    print(f"  Histogramme JSON   : {hist_path}")
-    print(f"  Figure historique  : {fig_final}")
-    print(f"  Figure simple      : {fig_simple}")
+    print(f"\n[{model_id}] Done. {tracker.summary()}")
+    print(f"  Full DF            : {df_path}  ({len(df_arch):,} rows)")
+    print(f"  Minimal DF         : {df_minimal_path}  ({len(df_minimal):,} rows)")
+    print(f"  Coverage /image    : min={min_b} bins  avg={avg_b:.1f} bins  images={n_i:,}")
+    print(f"  Histogram JSON     : {hist_path}")
+    print(f"  History figure     : {fig_final}")
+    print(f"  Simple figure      : {fig_simple}")
 
     return df_arch

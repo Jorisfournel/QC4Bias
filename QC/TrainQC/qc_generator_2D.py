@@ -1,31 +1,24 @@
 """
-Générateur de données pour l'entraînement du modèle QC.
+Data generator for QC model training.
 
-Améliorations par rapport à l'original (QC_2D_UO_1Do_ultbal.py) :
-──────────────────────────────────────────────────────────────────
-Augmentation d'intensité (image seulement, label DSC inchangé) :
-  1. Bias field aléatoire      — champ multiplicatif polynomial + gaussien,
-                                  simule l'inhomogénéité B1 des IRM
-  2. Correction gamma           — gamma ∈ [0.5, 2.0]
-  3. Bruit additif gaussien     — σ ∈ [0, 0.03]
-  4. Décalage/contraste global  — shift ∈ [-0.1, 0.1], scale ∈ [0.8, 1.2]
-  5. Flou gaussien léger        — σ ∈ [0, 1.0], ~30% du temps
+Intensity augmentation (image only, DSC label unchanged):
+  1. Random bias field — multiplicative polynomial + Gaussian field,
+                         simulates B1 inhomogeneity in MRI
 
-Augmentation géométrique (image + masque, label DSC invariant) :
-  6. Flip H / V                 — 50%
-  7. Rotation ±25°              — 50%
-  8. Affine (scale 0.9–1.1)    — 50%
-  9. Crop 10% (si DSC ≥ seuil) — 30% — peut changer le label apparent
-  10. Déformation élastique     — 30%, α ∈ [5,15], σ ∈ [2,4]
+Geometric augmentation (image + mask, DSC label invariant):
+  2. Horizontal / vertical flip — 50%
+  3. Rotation +/-25 deg         — 50%
+  4. Scale 0.9-1.1              — 50%
+  5. Crop 10% (if DSC >= thr)   — 30%
 
-Image à zéro (préservée de l'original) :
-  → 30% du temps l'image est mise à 0 pour forcer la prédiction masque-seul
+Zero image (preserved from original):
+  -> 30% of the time the image is set to zero to force mask-only prediction
 
-Formats de données supportés :
-  A. Nouveau format (GenerateQCDataset) :
+Supported data formats:
+  A. New format (GenerateQCDataset):
        image_path, pred_path,
-       dc_class0..4, mvsf_class0..4
-  B. Ancien format (df_2D_ultbal.csv) :
+       dc_class0..N, mvsf_class0..N
+  B. Legacy format (df_2D_ultbal.csv):
        suffix, model_folder,
        dc_class0/1/2, vol_class0/1/2
 """
@@ -39,7 +32,7 @@ import pandas as pd
 from scipy.ndimage import gaussian_filter
 import tensorflow as tf
 
-# SynthGMM (optionnel — chemin relatif au package installé ou au repo)
+# SynthGMM (optional — relative path to installed package or repo)
 try:
     from qc4bias.synth_gmm import SynthGMMAugment
 except ImportError:
@@ -47,25 +40,25 @@ except ImportError:
     from qc4bias.synth_gmm import SynthGMMAugment
 
 
-# ── Détection du format de dataframe ─────────────────────────────────────────
+# -- Dataframe format detection ------------------------------------------
 
 def detect_format(df: pd.DataFrame) -> str:
-    """Retourne 'new' ou 'old' selon les colonnes présentes."""
+    """Return 'new' or 'old' depending on columns present."""
     if 'image_path' in df.columns and 'pred_path' in df.columns:
         return 'new'
     if 'suffix' in df.columns and 'model_folder' in df.columns:
         return 'old'
-    raise ValueError("Format de dataframe non reconnu. "
-                     "Colonnes attendues : (image_path, pred_path) ou (suffix, model_folder)")
+    raise ValueError("Unrecognised dataframe format. "
+                     "Expected columns: (image_path, pred_path) or (suffix, model_folder)")
 
 
-# ── Chargement d'une paire image/masque ──────────────────────────────────────
+# -- Loading an image/mask pair ------------------------------------------
 
-def _load_new(row: pd.Series) -> tuple[np.ndarray, np.ndarray]:
+def _load_new(row: pd.Series, img_size: int = 128) -> tuple[np.ndarray, np.ndarray]:
     """
-    Charge depuis le nouveau format (image_path, pred_path).
-    Supporte les images 8-bit RGB (images_3ch) et 16-bit grayscale (images_ada).
-    Retourne : img (H,W) float32 [0,1], mask (H,W) uint8
+    Load from new format (image_path, pred_path).
+    Supports 8-bit RGB (images_3ch) and 16-bit grayscale (images_ada).
+    Returns: img (H,W) float32 [0,1], mask (H,W) uint8
     """
     img_raw = cv2.imread(row['image_path'], cv2.IMREAD_UNCHANGED)
     if img_raw is None:
@@ -77,17 +70,25 @@ def _load_new(row: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     else:
         img = img_raw.astype(np.float32) / 255.0
 
+    # Resize if needed
+    if img.shape[0] != img_size or img.shape[1] != img_size:
+        img = cv2.resize(img, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
+
     mask = cv2.imread(row['pred_path'], cv2.IMREAD_GRAYSCALE)
     if mask is None:
         raise FileNotFoundError(row['pred_path'])
+    if mask.shape[0] != img_size or mask.shape[1] != img_size:
+        mask = cv2.resize(mask, (img_size, img_size), interpolation=cv2.INTER_NEAREST)
+
     return img, mask
 
 
-def _load_old(row: pd.Series, img_root: str, data_root: str) -> tuple[np.ndarray, np.ndarray]:
+def _load_old(row: pd.Series, img_root: str, data_root: str,
+              img_size: int = 128) -> tuple[np.ndarray, np.ndarray]:
     """
-    Charge depuis l'ancien format (suffix, model_folder).
-    img_root  : dossier racine des images 16-bit (templates_adapthist)
-    data_root : dossier racine des prédictions (datas/)
+    Load from legacy format (suffix, model_folder).
+    img_root  : root directory for 16-bit images (templates_adapthist)
+    data_root : root directory for predictions (datas/)
     """
     img_path  = os.path.join(img_root, row['suffix'])
     pred_path = os.path.join(data_root, row['model_folder'], row['suffix'])
@@ -100,18 +101,25 @@ def _load_old(row: pd.Series, img_root: str, data_root: str) -> tuple[np.ndarray
     else:
         img = img.astype(np.float32) / 255.0
     if img.ndim == 3:
-        img = cv2.cvtColor((img * 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+        img = cv2.cvtColor((img * 255).astype(np.uint8),
+                           cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+
+    if img.shape[0] != img_size or img.shape[1] != img_size:
+        img = cv2.resize(img, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
 
     mask = cv2.imread(pred_path, cv2.IMREAD_GRAYSCALE)
     if mask is None:
         raise FileNotFoundError(pred_path)
+    if mask.shape[0] != img_size or mask.shape[1] != img_size:
+        mask = cv2.resize(mask, (img_size, img_size), interpolation=cv2.INTER_NEAREST)
+
     return img, mask
 
 
 def _build_target(row: pd.Series, n_classes: int, fmt: str) -> np.ndarray:
     """
-    Construit le vecteur cible [dc_class0..n-1, mvsf_class0..n-1].
-    Gère l'absence de certaines colonnes (mis à 0.0).
+    Build the target vector [dc_class0..n-1, mvsf_class0..n-1].
+    Missing columns default to 0.0.
     """
     y = np.zeros(2 * n_classes, dtype=np.float32)
     for i in range(n_classes):
@@ -122,37 +130,37 @@ def _build_target(row: pd.Series, n_classes: int, fmt: str) -> np.ndarray:
     return y
 
 
-# ── Augmentation d'intensité ──────────────────────────────────────────────────
+# -- Intensity augmentation ----------------------------------------------
 
 def _bias_field(img: np.ndarray, magnitude: float = 0.4) -> np.ndarray:
     """
-    Champ de biais IRM aléatoire — combinaison polynomiale + gaussienne.
+    Random MRI bias field — polynomial + Gaussian combination.
 
-    Simule l'inhomogénéité du champ B1 qui crée un gradient d'intensité
-    dépendant du scanner. Critique pour la généralisation multi-centres.
+    Simulates B1 field inhomogeneity that creates scanner-dependent
+    intensity gradients. Critical for multi-centre generalisation.
 
     Parameters
     ----------
     img : (H, W) float32 [0, 1]
-    magnitude : amplitude maximale du biais (fraction de l'intensité)
+    magnitude : maximum bias amplitude (fraction of intensity)
 
     Returns
     -------
-    (H, W) float32 — image modifiée, clippée dans [0, 1]
+    (H, W) float32 — modified image, clipped to [0, 1]
     """
     H, W = img.shape
     x = np.linspace(-1.0, 1.0, W, dtype=np.float32)
     y = np.linspace(-1.0, 1.0, H, dtype=np.float32)
     xx, yy = np.meshgrid(x, y)
 
-    # ── Composante polynomiale (gradient global) ──────────────────────────
+    # Polynomial component (global gradient)
     field = np.ones((H, W), dtype=np.float32)
     for deg_i in range(1, 4):
         for deg_j in range(0, 4 - deg_i):
             amp = magnitude / (deg_i + deg_j + 1)
             field += np.random.uniform(-amp, amp) * (xx ** deg_i) * (yy ** deg_j)
 
-    # ── Composante gaussienne (variation locale) — optionnelle ────────────
+    # Gaussian component (local variation)
     if random.random() < 0.8:
         noise = np.random.randn(H, W).astype(np.float32)
         sigma = random.uniform(10.0, 40.0)
@@ -160,13 +168,12 @@ def _bias_field(img: np.ndarray, magnitude: float = 0.4) -> np.ndarray:
         smooth = smooth / (smooth.std() + 1e-8) * (magnitude * 0.8)
         field += smooth
 
-    # Champ multiplicatif strictement positif
+    # Strictly positive multiplicative field
     field = np.clip(field, 0.05, 5.0)
     return np.clip(img * field, 0.0, 1.0)
 
 
-
-# ── Augmentation géométrique ──────────────────────────────────────────────────
+# -- Geometric augmentation ----------------------------------------------
 
 def apply_geometric_augmentation(
     img: np.ndarray,
@@ -175,25 +182,25 @@ def apply_geometric_augmentation(
     dsc_min_for_crop: float = 0.3,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    Flip, rotation, scale, crop — sans déformation élastique.
-    Toutes les transformations géométriques sont conditionnées au DSC minimum.
+    Flip, rotation, scale, crop — no elastic deformation.
+    All geometric transforms are gated on DSC minimum.
     """
     if dc_primary < dsc_min_for_crop:
         return img, mask
 
     H, W = img.shape
 
-    # 1. Flip horizontal
+    # 1. Horizontal flip
     if random.random() < 0.5:
         img  = img[:, ::-1].copy()
         mask = mask[:, ::-1].copy()
 
-    # 2. Flip vertical
+    # 2. Vertical flip
     if random.random() < 0.5:
         img  = img[::-1].copy()
         mask = mask[::-1].copy()
 
-    # 3. Rotation ±25°
+    # 3. Rotation +/-25 deg
     if random.random() < 0.5:
         angle = random.uniform(-25.0, 25.0)
         M     = cv2.getRotationMatrix2D((W / 2, H / 2), angle, 1.0)
@@ -204,7 +211,7 @@ def apply_geometric_augmentation(
                                flags=cv2.INTER_NEAREST,
                                borderMode=cv2.BORDER_REFLECT_101)
 
-    # 4. Scale 0.9–1.1
+    # 4. Scale 0.9-1.1
     if random.random() < 0.5:
         scale = random.uniform(0.9, 1.1)
         M     = cv2.getRotationMatrix2D((W / 2, H / 2), 0.0, scale)
@@ -215,7 +222,7 @@ def apply_geometric_augmentation(
                                flags=cv2.INTER_NEAREST,
                                borderMode=cv2.BORDER_REFLECT_101)
 
-    # 5. Crop 10% → resize
+    # 5. Crop 10% -> resize
     if random.random() < 0.3:
         frac = random.uniform(0.0, 0.10)
         d    = int(frac * H)
@@ -231,49 +238,56 @@ def apply_geometric_augmentation(
 
 
 def apply_intensity_augmentation(img: np.ndarray) -> np.ndarray:
-    """
-    Augmentation d'intensité : bias field uniquement (ajout par rapport au script original).
-    """
+    """Intensity augmentation: bias field only."""
     if random.random() < 0.80:
         mag = random.uniform(0.4, 1.2)
         img = _bias_field(img, magnitude=mag)
     return img
 
 
-
-# ── Générateur Keras ──────────────────────────────────────────────────────────
+# -- Keras generator -----------------------------------------------------
 
 class QCGenerator(tf.keras.utils.Sequence):
     """
-    Générateur Keras pour l'entraînement du modèle QC.
+    Keras data generator for QC model training.
 
-    Supporte les deux formats de dataframe (nouveau et ancien).
+    Supports both new and legacy dataframe formats.
 
     Parameters
     ----------
     df : pd.DataFrame
     n_classes : int
-        Nombre de classes (default 5).
+        Number of segmentation classes.
+    img_size : int
+        Spatial resolution (images resized to img_size x img_size).
     batch_size : int
     augment : bool
-        Activer l'augmentation (False pour validation).
+        Enable augmentation (False for validation).
     p_zero_image : float
-        Probabilité de mettre l'image à zéro (voir original).
+        Probability of setting image to zero (mask-only prediction).
+    primary_class : int
+        Class index used for DSC gating of geometric augmentation.
+    dsc_min_for_crop : float
+        Minimum DSC to allow geometric augmentation.
     steps_per_epoch : int
-        Nombre de batches par epoch (utilisé dans __len__).
+        Number of batches per epoch.
     img_root : str
-        Dossier racine images pour l'ancien format.
+        Image root directory for legacy format.
     data_root : str
-        Dossier racine prédictions pour l'ancien format.
+        Prediction root directory for legacy format.
+    synth_gmm_cfg : dict or None
+        SynthGMM augmentation config.
     """
 
     def __init__(
         self,
         df: pd.DataFrame,
         n_classes: int = 5,
+        img_size: int = 128,
         batch_size: int = 24,
         augment: bool = True,
         p_zero_image: float = 0.30,
+        primary_class: int = 1,
         dsc_min_for_crop: float = 0.30,
         steps_per_epoch: int = 6000,
         img_root:  str = '',
@@ -282,16 +296,20 @@ class QCGenerator(tf.keras.utils.Sequence):
     ):
         self.df               = df.reset_index(drop=True)
         self.n_classes        = n_classes
+        self.img_size         = img_size
         self.batch_size       = batch_size
         self.augment          = augment
         self.p_zero_image     = p_zero_image
+        self.primary_class    = primary_class
         self.dsc_min_for_crop = dsc_min_for_crop
         self._steps           = steps_per_epoch
         self.img_root         = img_root
         self.data_root        = data_root
         self.fmt              = detect_format(df)
 
-        # SynthGMM : remplace l'IRM par une image synthétique
+        self._dc_primary_col = f'dc_class{primary_class}'
+
+        # SynthGMM: replace MRI with a synthetic image
         cfg = synth_gmm_cfg or {}
         if cfg.get('enabled', False):
             self._synth_gmm = SynthGMMAugment(
@@ -308,10 +326,11 @@ class QCGenerator(tf.keras.utils.Sequence):
         return self._steps
 
     def __getitem__(self, _idx: int):
-        """Renvoie un batch aléatoire (indépendant de _idx)."""
+        """Return a random batch (independent of _idx)."""
         indices = np.random.randint(0, len(self.df), self.batch_size)
+        sz = self.img_size
 
-        X_batch = np.zeros((self.batch_size, 128, 128, self.n_classes + 1),
+        X_batch = np.zeros((self.batch_size, sz, sz, self.n_classes + 1),
                            dtype=np.float32)
         Y_batch = np.zeros((self.batch_size, 1, 1, 2 * self.n_classes),
                            dtype=np.float32)
@@ -321,12 +340,12 @@ class QCGenerator(tf.keras.utils.Sequence):
             try:
                 img, mask = self._load(row)
             except (FileNotFoundError, cv2.error):
-                continue   # ligne corrompue → skip silencieux
+                continue  # corrupted row -> silent skip
 
             mask = np.clip(mask, 0, self.n_classes - 1)
-            dc_primary = float(row.get('dc_class1', 1.0) or 1.0)
+            dc_primary = float(row.get(self._dc_primary_col, 1.0) or 1.0)
 
-            # ── Augmentation géométrique ──────────────────────────────────
+            # -- Geometric augmentation ----------------------------------
             if self.augment:
                 img, mask = apply_geometric_augmentation(
                     img, mask,
@@ -334,10 +353,9 @@ class QCGenerator(tf.keras.utils.Sequence):
                     dsc_min_for_crop=self.dsc_min_for_crop,
                 )
 
-            # ── SynthGMM : remplace l'IRM par une image synthétique ───────
-            # Utilise le masque GT+Otsu (16 régions) si disponible via
-            # gt_otsu_path, sinon repli sur le masque de prédiction.
-            
+            # -- SynthGMM: replace MRI with synthetic image --------------
+            # Uses GT+Otsu mask (16 regions) if available via gt_otsu_path,
+            # otherwise falls back to the prediction mask.
             if self._synth_gmm is not None and random.random() < self._p_synth_gmm:
                 gt_otsu_path = row.get('gt_otsu_path', None)
                 if gt_otsu_path and os.path.exists(str(gt_otsu_path)):
@@ -350,27 +368,27 @@ class QCGenerator(tf.keras.utils.Sequence):
             elif self.augment:
                 img = apply_intensity_augmentation(img)
 
-            # ── Image à zéro (forcer prédiction masque-seul) ──────────────
+            # -- Zero image (force mask-only prediction) -----------------
             if random.random() < self.p_zero_image:
                 img = np.zeros_like(img)
 
-            # ── One-hot encode le masque ──────────────────────────────────
+            # -- One-hot encode the mask ---------------------------------
             mask_oh = np.eye(self.n_classes, dtype=np.float32)[mask]  # (H,W,C)
 
-            # ── Assemblage entrée ─────────────────────────────────────────
-            X_batch[b, :, :, 0]   = img
-            X_batch[b, :, :, 1:]  = mask_oh
+            # -- Assemble input ------------------------------------------
+            X_batch[b, :, :, 0]  = img
+            X_batch[b, :, :, 1:] = mask_oh
 
-            # ── Vecteur cible ─────────────────────────────────────────────
+            # -- Target vector -------------------------------------------
             Y_batch[b, 0, 0, :] = _build_target(row, self.n_classes, self.fmt)
 
         return X_batch, Y_batch
 
     def _load(self, row: pd.Series) -> tuple[np.ndarray, np.ndarray]:
         if self.fmt == 'new':
-            return _load_new(row)
-        return _load_old(row, self.img_root, self.data_root)
+            return _load_new(row, self.img_size)
+        return _load_old(row, self.img_root, self.data_root, self.img_size)
 
     def on_epoch_end(self):
-        """Optionnel : re-mélange du DF entre les epochs."""
+        """Reshuffle the dataframe between epochs."""
         self.df = self.df.sample(frac=1.0).reset_index(drop=True)
