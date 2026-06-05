@@ -145,9 +145,12 @@ up_decoder0 = layers.Conv2D(2*k, (1,1))(decoder0)
 up_decoder0 = PReLU()(up_decoder0)
 up_decoder0 = layers.Add()([up_decoder0, up_decoder1])
 
-outputs = layers.AveragePooling2D(pool_size=(128,128))(up_decoder0)
-outputs = layers.Dense(6, activation='sigmoid', name='predictions')(outputs)
-model_dc = models.Model(inputs=[inputs], outputs=[outputs])
+outputs_dsc = layers.AveragePooling2D(pool_size=(128,128))(up_decoder0)
+outputs_dsc = layers.Dense(6, activation='sigmoid', name='predictions')(outputs_dsc)
+
+outputs_seg = layers.Conv2D(3, (1,1), activation='softmax', name='segmentation')(decoder0)
+
+model_dc = models.Model(inputs=[inputs], outputs=[outputs_dsc, outputs_seg])
 #model_dc.load_weights('poids/model_dc_2DUnet_TEST.h5') 
 
 #model_dc = multi_gpu_model(model_dc, gpus=2)

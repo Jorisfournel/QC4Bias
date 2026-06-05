@@ -12,6 +12,8 @@
 # Dossiers de poids
 **/Weights/
 weights/
+Sorties/
+Test_Code_Public/
 TotalsegmentatorMRI_dataset_v200/
 TotalsegmentatorMRI_dataset_v200.zip
 Test_Dataset_Final/

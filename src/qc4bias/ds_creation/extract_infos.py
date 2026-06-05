@@ -13,7 +13,7 @@
 ## and validation set (from all or particular groups, or even from patients where it is unknown). 
 
 
-## Functions to code: ExtractInfosACDC (Yes), ExtractInfosMM (Yes), ExtractInfosUKBB_GT (Yes), ExtractInfosUKBB (Yes)
+## Fonctions to code: ExtractInfosACDC (Yes), ExtractInfosMM (Yes), ExtractInfosUKBB_GT (Yes), ExtractInfosUKBB (Yes)
 ## ExtractInfosPheno (Yes), ExtractInfosAPHM (Yes)
 
 import os
@@ -35,20 +35,24 @@ def ExtractInfosACDC(root_acdc):
                                     'Data_Format_Origin', 'Time_4DNifti', 'ED_or_ES', 'Has_Mask', 'Machine', 'Pathological_Group',
                                     'Age', 'Sex', 'Weight', 'Height', 'Race', 'Number_Slices'])
      
-    # Load field strength info
-    acdc_fields = pd.read_csv(os.path.join(root_acdc, 'Base_100_Magnet.txt'), sep='\t').dropna()
-
-    # Load demographic info
-    meta_acdc = pd.read_excel(os.path.join(root_acdc, 'MICCAI_Poids_Taille_VOK.xlsx')).dropna()
-    meta_acdc.loc[(meta_acdc['Sexe (H/F)'] == 'H'), 'Sexe (H/F)'] = 'M'
-    meta_acdc.loc[(meta_acdc['Maqgnetic field'] == 1.5), 'Maqgnetic field'] = 'Siemens 1.5T'
-    meta_acdc.loc[(meta_acdc['Maqgnetic field'] == 3), 'Maqgnetic field'] = 'Siemens 3T'
-    meta_acdc.sort_values('Code MICCAI')
-
+    # Load fields info
+    if os.path.exists(os.path.join(root_acdc, 'Base_100_Magnet.txt')):
+        acdc_fields = pd.read_csv(os.path.join(root_acdc, 'Base_100_Magnet.txt'), sep='\t').dropna()
+    else:
+        acdc_fields = None
+    # Load demographic infos
+    if os.path.exists(os.path.join(root_acdc, 'MICCAI_Poids_Taille_VOK.xlsx')):
+        meta_acdc = pd.read_excel(os.path.join(root_acdc, 'MICCAI_Poids_Taille_VOK.xlsx')).dropna()
+        meta_acdc.loc[(meta_acdc['Sexe (H/F)'] == 'H'), 'Sexe (H/F)'] = 'M'
+        meta_acdc.loc[(meta_acdc['Maqgnetic field'] == 1.5), 'Maqgnetic field'] = 'Siemens 1.5T'
+        meta_acdc.loc[(meta_acdc['Maqgnetic field'] == 3), 'Maqgnetic field'] = 'Siemens 3T'
+        meta_acdc = meta_acdc.sort_values('Code MICCAI')
+    else:
+        meta_acdc = None
     # We load the folder path of every patient
     sujets = []
 
-    for filename in iglob(root_acdc + '**/patient*/', recursive=True):
+    for filename in iglob(root_acdc + '/**/patient*/', recursive=True):
         sujets.append(filename)
 
     sujets_test, sujets_train = natsorted(sujets)[:50], natsorted(sujets)[50:]
@@ -57,7 +61,10 @@ def ExtractInfosACDC(root_acdc):
     # We loop over the folder paths, collect infos from cfg file and create one line for ED and another for ES
     for n, folder_patient in enumerate(sujets_ordered):
 
-        sex, age, machine = meta_acdc.iloc[n][['Sexe (H/F)', 'Age', 'Maqgnetic field']]
+        if meta_acdc is not None:
+            sex, age, machine = meta_acdc.iloc[n][['Sexe (H/F)', 'Age', 'Maqgnetic field']]
+        else:
+            sex, age, machine = 'Unknown', 'Unknown', 'Unknown'
 
         name = folder_patient.split('/')[-2]
         files = glob(folder_patient + '*')
@@ -78,9 +85,9 @@ def ExtractInfosACDC(root_acdc):
               path_gt = path_vol + '_gt.nii.gz'
               path_vol = path_vol + '.nii.gz'
 
-              df_infos = df_infos.append({'Patient_Name': name + '_' + time, 'DS_Origin': 'ACDC', 'Path_Image_Origin': path_vol, 'ED_or_ES': time,
+              df_infos.loc[len(df_infos)] = {'Patient_Name': name + '_' + time, 'DS_Origin': 'ACDC', 'Path_Image_Origin': path_vol, 'ED_or_ES': time,
                              'Path_Mask_Origin': path_gt, 'Data_Format_Origin': '3DNifti', 'Has_Mask': 'GT', 'Machine': machine, 'Pathological_Group': cfg['Group'],
-                             'Height': cfg['Height'], 'Weight': cfg['Weight'], 'Sex': sex, 'Age': age}, ignore_index=True)
+                             'Height': cfg['Height'], 'Weight': cfg['Weight'], 'Sex': sex, 'Age': age}
 
     return df_infos
    
@@ -115,14 +122,16 @@ def ExtractInfosMM(root_mm, collect_n_slices=False):
         
         if gt:
             path_gt = [nii for nii in paths_patient if 'gt' in nii][0]
-        
+        else:
+            path_gt = None
+            
         for time in ['ED', 'ES']:
         
                 t = patient[time]
         
-                df_infos = df_infos.append({'Patient_Name': name + '_' + time, 'DS_Origin': 'M&M', 'Path_Image_Origin': path_vol, 'ED_or_ES': time,
+                df_infos.loc[len(df_infos)] = {'Patient_Name': name + '_' + time, 'DS_Origin': 'M&M', 'Path_Image_Origin': path_vol, 'ED_or_ES': time,
                              'Path_Mask_Origin': path_gt, 'Data_Format_Origin': '4DNifti', 'Time_4DNifti': t, 'Has_Mask': 'GT' if gt else None, 'Machine': vendor,'Pathological_Group': pathology, 'Age': age,
-                             'Height': height, 'Weight': weight, 'Sex': sex}, ignore_index=True)
+                             'Height': height, 'Weight': weight, 'Sex': sex}
 
     return df_infos
 
@@ -130,38 +139,38 @@ def ExtractInfosMM(root_mm, collect_n_slices=False):
 def ExtractInfosUKBB_GT(root_ukbb, metadata_csv_path):
 
    
-    # Load metadata from the CSV file
+    # Charger les métadonnées depuis le fichier CSV
     df_metadata = pd.read_csv(metadata_csv_path)
     df_metadata = df_metadata.dropna()
     df_metadata['eid'] = df_metadata['eid (segmentations)'].astype(int)
-    # Create an empty DataFrame with the desired columns
-    df_infos = pd.DataFrame(columns=['Patient_Name', 'DS_Origin', 'Path_Image_Origin', 'Path_Mask_Origin',
-                                     'Data_Format_Origin', 'ED_or_ES', 'Has_Mask', 'Machine',
-                                     'Pathological_Group', 'Age', 'Sex', 'Weight', 'Height',
+    # Créer un DataFrame vide avec les colonnes désirées
+    df_infos = pd.DataFrame(columns=['Patient_Name', 'DS_Origin', 'Path_Image_Origin', 'Path_Mask_Origin', 
+                                     'Data_Format_Origin', 'ED_or_ES', 'Has_Mask', 'Machine', 
+                                     'Pathological_Group', 'Age', 'Sex', 'Weight', 'Height', 
                                      'Race', 'Number_Slices'])
-
-    # Loop over the CSV rows
+    
+    # Boucle sur les lignes du CSV
     for _, row in df_metadata.iterrows():
-
+        
         eid = str(row['eid'])
         sex = row['Sex (0=female,1=male)']
         ethnicity = row['Ethnicity']
         age = row['Age at MRI scanner']
         seg_eid = str(row['eid (segmentations)']) if pd.notnull(row['eid (segmentations)']) else None
-
-        # Paths for ED and ES images
+        
+        # Chemin pour les images ED et ES
         path_ed_image = os.path.join(root_ukbb, 'images', f'SiemensUKBB_{eid}_fr_ED_0000.nii.gz')
         path_es_image = os.path.join(root_ukbb, 'images', f'SiemensUKBB_{eid}_fr_ES_0000.nii.gz')
         path_ed_mask = os.path.join(root_ukbb, 'segmentations', f'SiemensUKBB_{eid}_fr_ED.nii.gz')
         path_es_mask = os.path.join(root_ukbb, 'segmentations', f'SiemensUKBB_{eid}_fr_ES.nii.gz')
-
-        # Check that the files exist
+        
+        # Vérifier l'existence des fichiers
         if os.path.exists(path_ed_image):
-
-            # Add information for ED and ES
+            
+            # Ajouter les informations pour ED et ES
             for time, path_image, path_mask in zip(['ED', 'ES'], [path_ed_image, path_es_image], [path_ed_mask, path_es_mask]):
                 has_mask = os.path.exists(path_ed_mask)
-                df_infos = df_infos.append({
+                df_infos.loc[len(df_infos)] = {
                     'Patient_Name': f'{eid}_{time}',
                     'DS_Origin': 'UKBB_GT',
                     'Path_Image_Origin': path_image if os.path.exists(path_image) else None,
@@ -170,51 +179,51 @@ def ExtractInfosUKBB_GT(root_ukbb, metadata_csv_path):
                     'ED_or_ES': time,
                     'Has_Mask': 'GT' if has_mask else None,
                     'Machine': 'Siemens',
-                    'Pathological_Group': None,  # No pathology information available
+                    'Pathological_Group': None,  # Pas d'information sur les pathologies dans l'exemple donné
                     'Age': age,
                     'Sex': sex,
-                    'Weight': None,  # No weight information
-                    'Height': None,  # No height information
+                    'Weight': None,  # Pas d'information de poids
+                    'Height': None,  # Pas d'information de taille
                     'Race': ethnicity,
-                }, ignore_index=True)
-
-    return df_infos
+                }
+    
+    return df_infos  
 
 def ExtractInfosUKBB_GT(root_ukbb_gt, metadata_csv_path):
 
-
-    # Load metadata from the CSV file
+   
+    # Charger les métadonnées depuis le fichier CSV
     df_metadata = pd.read_csv(metadata_csv_path)
     df_metadata = df_metadata.dropna()
     df_metadata['eid'] = df_metadata['eid (segmentations)'].astype(int)
-    # Create an empty DataFrame with the desired columns
-    df_infos = pd.DataFrame(columns=['Patient_Name', 'DS_Origin', 'Path_Image_Origin', 'Path_Mask_Origin',
-                                     'Data_Format_Origin', 'ED_or_ES', 'Has_Mask', 'Machine',
-                                     'Pathological_Group', 'Age', 'Sex', 'Weight', 'Height',
+    # Créer un DataFrame vide avec les colonnes désirées
+    df_infos = pd.DataFrame(columns=['Patient_Name', 'DS_Origin', 'Path_Image_Origin', 'Path_Mask_Origin', 
+                                     'Data_Format_Origin', 'ED_or_ES', 'Has_Mask', 'Machine', 
+                                     'Pathological_Group', 'Age', 'Sex', 'Weight', 'Height', 
                                      'Race', 'Number_Slices'])
-
-    # Loop over the CSV rows
+    
+    # Boucle sur les lignes du CSV
     for _, row in df_metadata.iterrows():
-
+        
         eid = str(row['eid'])
         sex = row['Sex (0=female,1=male)']
         ethnicity = row['Ethnicity']
         age = row['Age at MRI scanner']
         seg_eid = str(row['eid (segmentations)']) if pd.notnull(row['eid (segmentations)']) else None
-
-        # Paths for ED and ES images
+        
+        # Chemin pour les images ED et ES
         path_ed_image = os.path.join(root_ukbb_gt, 'images', f'SiemensUKBB_{eid}_fr_ED_0000.nii.gz')
         path_es_image = os.path.join(root_ukbb_gt, 'images', f'SiemensUKBB_{eid}_fr_ES_0000.nii.gz')
         path_ed_mask = os.path.join(root_ukbb_gt, 'segmentations', f'SiemensUKBB_{eid}_fr_ED.nii.gz')
         path_es_mask = os.path.join(root_ukbb_gt, 'segmentations', f'SiemensUKBB_{eid}_fr_ES.nii.gz')
-
-        # Check that the files exist
+        
+        # Vérifier l'existence des fichiers
         if os.path.exists(path_ed_image):
-
-            # Add information for ED and ES
+            
+            # Ajouter les informations pour ED et ES
             for time, path_image, path_mask in zip(['ED', 'ES'], [path_ed_image, path_es_image], [path_ed_mask, path_es_mask]):
                 has_mask = os.path.exists(path_ed_mask)
-                df_infos = df_infos.append({
+                df_infos.loc[len(df_infos)] = {
                     'Patient_Name': f'{eid}_{time}',
                     'DS_Origin': 'UKBB_GT',
                     'Path_Image_Origin': path_image if os.path.exists(path_image) else None,
@@ -223,14 +232,14 @@ def ExtractInfosUKBB_GT(root_ukbb_gt, metadata_csv_path):
                     'ED_or_ES': time,
                     'Has_Mask': 'GT' if has_mask else None,
                     'Machine': 'Siemens 1.5T',
-                    'Pathological_Group': None,  # No pathology information available
+                    'Pathological_Group': None,  # Pas d'information sur les pathologies dans l'exemple donné
                     'Age': age,
                     'Sex': sex,
-                    'Weight': None,  # No weight information
-                    'Height': None,  # No height information
+                    'Weight': None,  # Pas d'information de poids
+                    'Height': None,  # Pas d'information de taille
                     'Race': ethnicity,
-                }, ignore_index=True)
-
+                }
+    
     return df_infos     
 
    # ExtractInfosM&M(dataset_path, df_infos)
@@ -239,40 +248,40 @@ def ExtractInfosUKBB_GT(root_ukbb_gt, metadata_csv_path):
 
 def ExtractInfosUKBB(root_ukbb, metadata_csv_path):
     
-    # Load metadata from the CSV file
+    # Charger les métadonnées depuis le fichier CSV
     df_metadata = pd.read_csv(metadata_csv_path)
     #df_metadata = df_metadata[df_metadata.iloc[:, -1].isna()]
-
-    # Create an empty DataFrame with the desired columns
-    df_infos = pd.DataFrame(columns=['Patient_Name', 'DS_Origin', 'Path_Image_Origin', 'Path_Mask_Origin',
-                                     'Data_Format_Origin', 'ED_or_ES', 'Has_Mask', 'Machine',
-                                     'Pathological_Group', 'Age', 'Sex', 'Weight', 'Height',
+    
+    # Créer un DataFrame vide avec les colonnes désirées
+    df_infos = pd.DataFrame(columns=['Patient_Name', 'DS_Origin', 'Path_Image_Origin', 'Path_Mask_Origin', 
+                                     'Data_Format_Origin', 'ED_or_ES', 'Has_Mask', 'Machine', 
+                                     'Pathological_Group', 'Age', 'Sex', 'Weight', 'Height', 
                                      'Race', 'Number_Slices'])
-
-    # Loop over the CSV rows
+    
+    # Boucle sur les lignes du CSV
     for _, row in df_metadata.iterrows():
-
+        
         eid = str(row['eid'])
         start_eid = eid[:2]
         sex = row['Sex (0=female,1=male)']
         ethnicity = row['Ethnicity']
         age = row['Age at MRI scanner']
-
+        
         patient_path = find_patient_path(root_ukbb, eid)
-
+        
         if not patient_path:
             continue
-
-        # Paths for ED and ES images
+        
+        # Chemin pour les images ED et ES
         path_image = os.path.join(patient_path, "sa.nii.gz")
         path_mask = os.path.join(patient_path, "sa_seg_nnUnet.nii.gz")
-
-        # Check that the files exist
+        
+        # Vérifier l'existence des fichiers
         if os.path.exists(path_image):
-
+            
             time = 'ED'
             has_mask = os.path.exists(path_mask)
-            df_infos = df_infos.append({
+            df_infos.loc[len(df_infos)] ={
                     'Patient_Name': f'{eid}_{time}',
                     'DS_Origin': 'UKBB',
                     'Path_Image_Origin': path_image if os.path.exists(path_image) else None,
@@ -282,13 +291,13 @@ def ExtractInfosUKBB(root_ukbb, metadata_csv_path):
                     'ED_or_ES': time,
                     'Has_Mask': 'NN' if has_mask else None,
                     'Machine': 'Siemens 1.5T',
-                    'Pathological_Group': None,  # No pathology information available
+                    'Pathological_Group': None,  # Pas d'information sur les pathologies dans l'exemple donné
                     'Age': age,
                     'Sex': sex,
-                    'Weight': None,  # No weight information
-                    'Height': None,  # No height information
+                    'Weight': None,  # Pas d'information de poids
+                    'Height': None,  # Pas d'information de taille
                     'Race': ethnicity
-                }, ignore_index=True)
+                }
     
     return df_infos
 
@@ -296,23 +305,23 @@ def ExtractInfosPheno(root_pheno):
     
     df_metadata = pd.read_csv(os.path.join(root_pheno, 'meta_with_pathology.csv'))
     
-    # Create an empty DataFrame with the desired columns
-    df_infos = pd.DataFrame(columns=['Patient_Name', 'DS_Origin', 'Path_Image_Origin', 'Path_Mask_Origin',
-                                     'Data_Format_Origin', 'ED_or_ES', 'Has_Mask', 'Machine',
-                                     'Pathological_Group', 'Age', 'Sex', 'Weight', 'Height',
+    # Créer un DataFrame vide avec les colonnes désirées
+    df_infos = pd.DataFrame(columns=['Patient_Name', 'DS_Origin', 'Path_Image_Origin', 'Path_Mask_Origin', 
+                                     'Data_Format_Origin', 'ED_or_ES', 'Has_Mask', 'Machine', 
+                                     'Pathological_Group', 'Age', 'Sex', 'Weight', 'Height', 
                                      'Race', 'Number_Slices'])
-
+    
     for _, row in df_metadata.iterrows():
-
+        
         name = row['Code Patient']
-        age = row["Age à l'inclusion"]  # Age at inclusion
+        age = row["Age à l'inclusion"]
         sex = 'F' if row['SEXE'] == '0.femme' else 'M'
         pathology = row['Pathology']
         ds = 'Pheno'
         data_format = 'PNG Preprocessed'
         time = 'ED'
         
-        df_infos = df_infos.append({
+        df_infos.loc[len(df_infos)] = {
                     'Patient_Name': name,
                     'DS_Origin': ds,
                     'Path_Image_Origin': root_pheno,
@@ -320,27 +329,27 @@ def ExtractInfosPheno(root_pheno):
                     'ED_or_ES': time,
                     'Has_Mask': None,
                     'Machine': 'Siemens 1.5T',
-                    'Pathological_Group': pathology,
+                    'Pathological_Group': pathology,  # Pas d'information sur les pathologies dans l'exemple donné
                     'Age': age,
                     'Sex': sex,
-                }, ignore_index=True)
-
+                }
+    
     return df_infos
 
 
-
+    
 def ExtractInfosAPHM(root_aphm):
     
     df_groups = pd.read_csv(os.path.join(root_aphm, 'Groups.csv'))
     df_meta = pd.read_excel(os.path.join(root_aphm, 'tableaux-caracteristiques-pargroupe2.xlsx'), sheet_name='OVERALL')
     df_paths = PathsFromDatasetBasis(root_aphm)
     
-    # Create an empty DataFrame with the desired columns
-    df_infos = pd.DataFrame(columns=['Patient_Name', 'DS_Origin', 'Path_Image_Origin', 'Path_Mask_Origin',
-                                     'Data_Format_Origin', 'ED_or_ES', 'Has_Mask', 'Machine',
-                                     'Pathological_Group', 'Age', 'Sex', 'Weight', 'Height',
+    # Créer un DataFrame vide avec les colonnes désirées
+    df_infos = pd.DataFrame(columns=['Patient_Name', 'DS_Origin', 'Path_Image_Origin', 'Path_Mask_Origin', 
+                                     'Data_Format_Origin', 'ED_or_ES', 'Has_Mask', 'Machine', 
+                                     'Pathological_Group', 'Age', 'Sex', 'Weight', 'Height', 
                                      'Race', 'Number_Slices'])
-
+    
     for _, row in df_groups.iterrows():
         
         name = row['Name']
@@ -363,7 +372,7 @@ def ExtractInfosAPHM(root_aphm):
         
         has_mask = True
         
-        df_infos = df_infos.append({
+        df_infos.loc[len(df_infos)] = {
                     'Patient_Name': name,
                     'DS_Origin': ds,
                     'Path_Image_Origin': path_im,
@@ -372,12 +381,12 @@ def ExtractInfosAPHM(root_aphm):
                     'ED_or_ES': time,
                     'Has_Mask': 'GT' if has_mask else None,
                     'Machine': machine,
-                    'Pathological_Group': pathology,
+                    'Pathological_Group': pathology,  # Pas d'information sur les pathologies dans l'exemple donné
                     'Age': age,
                     'Sex': sex,
                     'Weight': weight,
                     'Height': height
-                }, ignore_index=True)
+                }
 
     return df_infos
 

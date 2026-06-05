@@ -311,12 +311,12 @@ def main():
             min_lr=1e-6,
             verbose=1,
         ),
-        tf.keras.callbacks.EarlyStopping(
-            monitor='val_loss',
-            patience=30,
-            restore_best_weights=True,
-            verbose=1,
-        ),
+        # tf.keras.callbacks.EarlyStopping(
+        #     monitor='val_loss',
+        #     patience=30,
+        #     restore_best_weights=True,
+        #     verbose=1,
+        # ),
     ]
 
     # Training

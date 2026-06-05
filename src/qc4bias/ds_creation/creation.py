@@ -7,10 +7,10 @@ from qc4bias.ds_creation.transform_to_png import PNGtoPNG, NiftitoPNG
 
 #root_ds_final = '/media/fournel/T7/Données/Seg_QC_Bias/Clean_Dataset_Final'
 
-def CreateQC4BiasDataset(df_infos, root_ds_final):    
+def CreateQC4BiasDataset(df_infos, root_ds_final, kind='ACDC'):    
     
     df_final = pd.DataFrame()
-
+    rows = []
     for _, row in df_infos.iterrows():
         
         # Prepare the patient folder in the final dataset before saving
@@ -31,38 +31,55 @@ def CreateQC4BiasDataset(df_infos, root_ds_final):
         else:
             row = NiftitoPNG(row, root_ds_final)
         
-        if _ == 0:
-            df_final = pd.DataFrame(dict(row), index=[1])
-        else:
-            df_final = df_final.append(dict(row), ignore_index=True)
-        
         print(row['Patient_Name'], ' saved')
+        rows.append(dict(row))
+
+
+    df_final = pd.DataFrame(rows)
+
+    
+    if kind == "ACDC":
+        # Harmonize weight scale and sex variable
+        df_final['Height'] = df_final['Height'].astype(float).apply(lambda el: el* 100 if el < 20 else el)
+        df_final['Weight'] = df_final['Weight'].astype(float) 
+        df_final['Sex'] = df_final['Sex'].apply(lambda el: 'F' if el == '0.0' else el)
+
+        # Group together pathologies   
+        df_final['Pathological_Group'] = df_final['Pathological_Group'].apply(lambda el: 'Healthy' if el == 'NOR' else el)
+        df_final['Pathological_Group'] = df_final['Pathological_Group'].apply(lambda el: 'HCM' if el == 'CMH' else el)
         
+        # Create some categorical groups for continuous variables with quantiles
+        
+        df_final['Age_group'], age_bins = pd.qcut(df_final['Age'], q=4, retbins=True)
+        df_final['Age_group'] = df_final['Age_group'].apply(lambda x: f"Groupe {x.left:.1f} - {x.right:.1f}")
 
-     # Harmonize weight scale and sex variable
-    df_final['Height'] = df_final['Height'].astype(float).apply(lambda el: el* 100 if el < 20 else el)
-    df_final['Weight'] = df_final['Weight'].astype(float) 
-    df_final['Sex'] = df_final['Sex'].apply(lambda el: 'F' if el == '0.0' else el)
+        df_final['Weight_group'], weight_bins = pd.qcut(df_final['Weight'], q=4, retbins=True)
+        df_final['Weight_group'] = df_final['Weight_group'].apply(lambda x: f"Groupe {x.left:.1f} - {x.right:.1f}")
 
-    # Group together pathologies   
-    df_final['Pathological_Group'] = df_final['Pathological_Group'].apply(lambda el: 'Healthy' if el == 'NOR' else el)
-    df_final['Pathological_Group'] = df_final['Pathological_Group'].apply(lambda el: 'HCM' if el == 'CMH' else el)
+        df_final['Height_group'], height_bins = pd.qcut(df_final['Height'], q=4, retbins=True)
+        df_final['Height_group'] = df_final['Height_group'].apply(lambda x: f"Groupe {x.left:.1f} - {x.right:.1f}")
     
-    # Create some categorical groups for continuous variables with quantiles
-    
-    df_final['Age_group'], age_bins = pd.qcut(df_final['Age'], q=4, retbins=True)
-    df_final['Age_group'] = df_final['Age_group'].apply(lambda x: f"Groupe {x.left:.1f} - {x.right:.1f}")
+    if kind == 'EMIDEC':
 
-    df_final['Weight_group'], weight_bins = pd.qcut(df_final['Weight'], q=4, retbins=True)
-    df_final['Weight_group'] = df_final['Weight_group'].apply(lambda x: f"Groupe {x.left:.1f} - {x.right:.1f}")
+        df_final['Age_group'], age_bins = pd.qcut(df_final['Age'].astype(int), q=4, retbins=True)
+        df_final['Age_group'] = df_final['Age_group'].apply(lambda x: f"{x.left:.1f} - {x.right:.1f}")
 
-    df_final['Height_group'], height_bins = pd.qcut(df_final['Height'], q=4, retbins=True)
-    df_final['Height_group'] = df_final['Height_group'].apply(lambda x: f"Groupe {x.left:.1f} - {x.right:.1f}")
+        df_final['Troponin_group'], weight_bins = pd.qcut(df_final['Troponin'].astype(float), q=4, retbins=True)
+        df_final['Troponin_group'] = df_final['Troponin_group'].apply(lambda x: f"{x.left:.1f} - {x.right:.1f}")
+
+        df_final['FEVG_group'], height_bins = pd.qcut(df_final['FEVG'].astype(float), q=4, retbins=True)
+        df_final['FEVG_group'] = df_final['FEVG_group'].apply(lambda x: f"{x.left:.1f} - {x.right:.1f}")
+
+        df_final['NTProBNP_group'], height_bins = pd.qcut(df_final['NTProBNP'].astype(float), q=4, retbins=True)
+        df_final['NTProBNP_group'] = df_final['NTProBNP_group'].apply(lambda x: f"{x.left:.1f} - {x.right:.1f}")
     
     # Save the sheet
     df_final.to_csv(os.path.join(root_ds_final, 'df_dataset.csv'))
     
     return df_final
+
+
+
 
 
 def extract_experience_subsets(df_final, C_exp, c_exp, n_exp, condition_DA, condition_DB, add_DC=0, proportion_DC=0.0):

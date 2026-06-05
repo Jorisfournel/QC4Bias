@@ -120,7 +120,7 @@ def NiftitoPNG(row, root_ds_final):
     seg = OrderMaskValues(seg, ds)
 
     # Crop 128x128 square around the heart and preprocess each slice
-    rois_ada, rois_ch3, rois_seg = CropPreprocess(vol, seg, UKBB=UKBB)
+    rois_ada, rois_ch3, rois_seg = CropPreprocess(vol, seg)
     
     # Prepare the patient folder in the final dataset before saving
     future_patient_folder = os.path.join(root_ds_final, row['DS_Origin'], name)
