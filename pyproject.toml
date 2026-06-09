@@ -24,6 +24,7 @@ dependencies = [
     "Pillow>=6.1",
     "plotly>=4.14",
     "kaleido",
+    "medpy",
 ]
 
 [project.optional-dependencies]

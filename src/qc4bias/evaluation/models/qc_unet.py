@@ -10,7 +10,7 @@ from tensorflow.keras import layers, models
 from tensorflow.keras.layers import PReLU
 
 
-def get_QC_unet(n_classes=3, k=40, img_size=128, weights_path=None):
+def get_QC_unet(n_classes=3, k=40, img_size=128, seg_proxy=False, weights_path=None):
     """
     Build the legacy QC U-Net and optionally load weights.
 
@@ -22,6 +22,8 @@ def get_QC_unet(n_classes=3, k=40, img_size=128, weights_path=None):
         Base number of filters.
     img_size : int
         Spatial resolution (img_size x img_size).
+    seg_proxy : bool
+        Whether to use segmentation proxy.
     weights_path : str or None
         Path to .h5 weights file. If None, returns model without weights.
     """
@@ -86,10 +88,18 @@ def get_QC_unet(n_classes=3, k=40, img_size=128, weights_path=None):
     up_decoder0 = PReLU()(up_decoder0)
     up_decoder0 = layers.Add()([up_decoder0, up_decoder1])
 
-    outputs = layers.GlobalAveragePooling2D()(up_decoder0)
-    outputs = layers.Dense(n_classes * 2, activation='sigmoid',
-                           name='predictions')(outputs)
-    model_dc = models.Model(inputs=[inputs], outputs=[outputs])
+    if not seg_proxy:
+        outputs = layers.GlobalAveragePooling2D()(up_decoder0)
+        outputs = layers.Dense(n_classes * 2, activation='sigmoid',
+                            name='predictions')(outputs)
+        model_dc = models.Model(inputs=[inputs], outputs=[outputs])
+    else:
+        outputs_dsc = layers.AveragePooling2D(pool_size=(128,128))(up_decoder0)
+        outputs_dsc = layers.Dense(n_classes * 2, activation='sigmoid', name='predictions')(outputs_dsc)
+
+        outputs_seg = layers.Conv2D(n_classes, (1,1), activation='softmax', name='segmentation')(decoder0)
+
+        model_dc = models.Model(inputs=[inputs], outputs=[outputs_dsc, outputs_seg])
 
     if weights_path is not None:
         model_dc.load_weights(weights_path)
