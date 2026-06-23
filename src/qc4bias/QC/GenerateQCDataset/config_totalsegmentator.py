@@ -10,7 +10,7 @@ from config import *  # inherit all defaults
 # -- Paths ------------------------------------------------------------------
 
 DATASET_ROOT = '/home/fournel/Documents/Codage/Jupyter_Clean/QC4Bias/QC4Bias_DTU/Hors_Package/2_TS_IRM/dataset/'
-
+DATASET_ROOT = '/disk01/Joris/Data/QC4Bias/TS/dataset/'
 # Subject-level CSV (one row per patient, with Patient_Name + DS_Origin columns)
 DF_DATASET_PATH = os.path.join(DATASET_ROOT, 'df_totalsegmentator.csv')
 

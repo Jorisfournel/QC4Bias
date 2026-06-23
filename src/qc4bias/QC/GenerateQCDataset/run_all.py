@@ -261,7 +261,7 @@ def main():
         df_dataset_path=cfg.DF_DATASET_PATH,
         filter_ds_origin=filter_ds_origin,
         filter_pathological_group=filter_groups,
-        TS=cfg.TS
+        TS=cfg.TS,
     )
     print(f"[run_all] {len(records):,} slices available.\n")
 
