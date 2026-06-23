@@ -109,40 +109,6 @@ def _normalize(arr: np.ndarray, vmin: float, vmax: float) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# Organ family analysis
-# ---------------------------------------------------------------------------
-
-def analyze_organ_families(
-    root_ts: str,
-    organs: list[str],
-    subjects: list[str] | None = None,
-) -> dict[frozenset, list[str]]:
-    """
-    Group subjects by the exact set of organ mask FILES that are present
-    (file-size check only — fast, no loading).
-
-    Returns dict:  frozenset(present_organs) -> [subject_ids]
-    """
-    if subjects is None:
-        meta = pd.read_csv(os.path.join(root_ts, 'meta.csv'), sep=';')
-        subjects = meta['image_id'].tolist()
-
-    families: dict[frozenset, list[str]] = {}
-    for sid in subjects:
-        seg_dir = os.path.join(root_ts, sid, 'segmentations')
-        if not os.path.exists(seg_dir):
-            continue
-        present = frozenset(
-            o for o in organs
-            if os.path.exists(os.path.join(seg_dir, f'{o}.nii.gz'))
-               and os.path.getsize(os.path.join(seg_dir, f'{o}.nii.gz')) > 6_000
-        )
-        families.setdefault(present, []).append(sid)
-
-    return families
-
-
-# ---------------------------------------------------------------------------
 # Mask combination
 # ---------------------------------------------------------------------------
 

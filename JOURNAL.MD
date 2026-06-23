@@ -33,7 +33,45 @@ Objectif éliminer confusion:
     a. Nouvel entraînement fini
     b. Installation tensorflow
     c. Ajouter modèle et adapter inférence. 
-
+    d. Résultats moyens.
 Questions: 1) Créer un dossier par axe de travail
            2) Partir de zéro dans un notebook sur TS et répondre aux questions. 
            3) Finir de réfléchir aux problèmes. 
+
+
+# 06-12-26 + 06-15-23
+
+Objectif: Sélectionner et prétraiter les données TS: 
+- [X] Sélectionner: Même axe, même classes: foie
+- [X] Sauver masques globaux all_organs.nii.gz.
+
+import SimpleITK as sitk
+
+# Sauver masque global + Isoler foie + Ré-échantillonner + dimension cible. 
+for n, patient in df_liver.iterrows():
+
+    seg, affine = combine_organ_masks(os.path.join(ROOT_TS, patient['image_id'],'segmentations'),ALL_ORGANS)
+    save_nifti(seg, affine, os.path.join(ROOT_TS, patient['image_id'],'segmentations', 'all_organs.nii.gz'))
+
+
+
+Médiane des espacements:  1.19  1.19  3.00
+
+
+Juste coupes avec foie?
+
+# 17 Juin 2026
+
+Objectifs:
+1. [X] Pré-traiter: calculer espacement cible [X], ré-échantillonner (code aorte), normaliser par z-score en excluant le fond noir.
+2. [X] Sauver: png + nifti 
+
+- Classe poumon retirée car DSC haut trop facilement obtenu
+- Organes fusionnés
+- Coupes axiales avec du foie présent.
+
+# 23 Juin 2026
+
+1. [X] Lancer en local génération base QC.
+2. [ ] Transférer base TS chez Badih: transfert commencé
+3. [ ] Lancer la génération de la base QC chez Badih.

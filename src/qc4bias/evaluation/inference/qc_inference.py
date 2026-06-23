@@ -887,6 +887,7 @@ def ControlQualityv2(df_experiment, path_folder_results, suffix_save, model_qc, 
             raws.append(raw_chunk)
 
         raw = np.concatenate(raws, axis=0)
+        
         if seg_proxy != 0:
             suggested_masks = np.concatenate(masks, axis=0)
 
@@ -922,19 +923,25 @@ def ControlQualityv2(df_experiment, path_folder_results, suffix_save, model_qc, 
         mvsf_pat = mvsf_all[s:e]
         x_pat    = x_all[s:e]
         res_pat = all_res[s:e]
-        suggested_masks_pat = suggested_masks[s:e] if seg_proxy==2 else [None] * (e - s)
-        suggested_masks_pat = np.argmax(suggested_masks_pat, axis=-1) if seg_proxy==2 else None
+        suggested_masks_pat = suggested_masks[s:e] if seg_proxy>1 else [None] * (e - s)
+        suggested_masks_pat = np.argmax(suggested_masks_pat, axis=-1) if seg_proxy>1 else None
         # ── Scores 2D ────────────────────────────────────────────────────────
         for i in range(e - s):
+            
             d, m   = dsc_pat[i], mvsf_pat[i]
 
-            if seg_proxy==2:
+            if seg_proxy>1:
                 dscs = []
                 for c in range(n_classes):
                     dscs.append(dc(res_pat[i] == c, suggested_masks_pat[i] == c))
-                d += np.array(dscs)
-                d /= 2  # simple average of original and proxy DSC
-
+                
+                if seg_proxy==2:
+                    d += np.array(dscs)
+                    d /= 2  # simple average of original and proxy DSC
+                
+                if seg_proxy ==3:
+                    d = dscs
+            
             path_id = slice_meta[s + i]['Path']
             if MC:
                 rows_2D.append({
@@ -957,10 +964,13 @@ def ControlQualityv2(df_experiment, path_folder_results, suffix_save, model_qc, 
 
         # ── Score 3D : agrégation pondérée par volume ─────────────────────────
         y_pat   = x_pat * ((2 - mvsf_pat) / (2 + mvsf_pat))
-        if seg_proxy==2:
+        if seg_proxy>1:
             y_pat_proxy = one_hot(suggested_masks_pat, n_classes).reshape(len(suggested_masks_pat),128, 128, n_classes) # dim: [batch_pat, size, size, n_classes]
             y_pat_proxy = y_pat_proxy[:,:,:,:].sum(axis=1).sum(axis=1)
-            y_pat = (y_pat + y_pat_proxy) / 2  # simple average of original and proxy volumes
+        if seg_proxy == 2:
+                y_pat = (y_pat + y_pat_proxy) / 2  
+        if seg_proxy == 3:
+                y_pat = y_pat_proxy# simple average of original and proxy volumes
 
         X_sum   = x_pat.sum(axis=0)
         Y_sum   = y_pat.sum(axis=0)

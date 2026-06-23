@@ -9,44 +9,36 @@ from config import *  # inherit all defaults
 
 # -- Paths ------------------------------------------------------------------
 
-# DATASET_ROOT must be the parent of the DS_Origin folder.
-# build_file_list() builds paths as: {DATASET_ROOT}/{DS_Origin}/{Patient_Name}/
-# For TotalSegmentator: Test_Dataset_Final / TotalSegmentator / s0001 / images_3ch/
-DATASET_ROOT = os.path.join(ROOT_QC4BIAS, 'Test_Dataset_Final')
+DATASET_ROOT = '/home/fournel/Documents/Codage/Jupyter_Clean/QC4Bias/QC4Bias_DTU/Hors_Package/2_TS_IRM/dataset/'
 
 # Subject-level CSV (one row per patient, with Patient_Name + DS_Origin columns)
-DF_DATASET_PATH = os.path.join(ROOT_QC4BIAS, 'Test_Dataset_Final', 'TotalSegmentator',
-                                'df_subjects_totalsegmentator.csv')
-OUTPUT_DIR = os.path.join(ROOT_QC4BIAS, 'output_totalsegmentator')
+DF_DATASET_PATH = os.path.join(DATASET_ROOT, 'df_totalsegmentator.csv')
+
+OUTPUT_DIR = os.path.join(DATASET_ROOT, '../TS_QCDS')
 
 # -- Segmentation: TotalSegmentator organs ----------------------------------
 # 10 organs + background = 11 classes
 # Class 0 = background
 # Class 1 = liver, 2 = kidney_left, ..., 10 = lung_right
-
+TS = True
 ORGAN_LIST = [
-    'liver',          # 1
-    'kidney_left',    # 2
-    'kidney_right',   # 3
-    'spleen',         # 4
-    'pancreas',       # 5
-    'stomach',        # 6
-    'aorta',          # 7
-    'heart',          # 8
-    'lung_left',      # 9
-    'lung_right',     # 10
+    'all',     # 1
 ]
 
-N_CLASSES = len(ORGAN_LIST) + 1  # 11 (incl. background)
+
+IN_CHANNELS = 3
+
+N_CLASSES = len(ORGAN_LIST) + 1  # 2 (incl. background)
 CLASS_NAMES = ['BG'] + ORGAN_LIST
 
 # Track all non-background classes
 TRACKED_CLASSES = list(range(1, N_CLASSES))  # [1, 2, ..., 10]
 
 # Primary class for per-image bin tracking (liver = largest organ)
+#liver_val = ORGAN_LIST.index('liver') + 1
 PRIMARY_CLASS_FOR_BALANCE = 1
 
-IMG_SIZE = 128
+IMG_SIZE = 352
 
 # -- Generation: adjusted for more classes ----------------------------------
 
@@ -68,3 +60,10 @@ ARCHITECTURES_TO_RUN = [
     ("unet",      "efficientnet-b4", "imagenet"),
     ("segformer", "mit_b2",          "imagenet"),
 ]
+
+BATCH_SIZE = 8
+
+# If True: only save a mask (PNG + DF row) when its DSC bin is new for that
+# image. Avoids accumulating (image, bin) duplicates and fills df_minimal
+# more efficiently. Disabled by default for compatibility.
+ONLY_NEW_BINS = False

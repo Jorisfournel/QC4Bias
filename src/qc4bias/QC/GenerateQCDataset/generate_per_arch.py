@@ -60,14 +60,14 @@ N_HIGH_INTERVAL   = 10  # save every 10 epochs in high quality phase
 # -- SMP model loading ---------------------------------------------------------
 
 def _build_model(arch: str, encoder_name: str, encoder_weights: str,
-                 n_classes: int) -> nn.Module:
+                 n_classes: int, in_channels: int) -> nn.Module:
     """Instantiate a fresh SMP model."""
     from qc4bias.segmentation.models.pytorch_models import get_seg_model_pytorch
     return get_seg_model_pytorch(
         arch=arch,
         encoder_name=encoder_name,
         encoder_weights=encoder_weights,
-        in_channels=3,
+        in_channels=in_channels,
         n_classes=n_classes,
     )
 
@@ -220,6 +220,7 @@ def _save_batch_and_update_df(
 
 
 # -- Training one epoch --------------------------------------------------------
+from tqdm import tqdm
 
 def _train_one_epoch(
     model: nn.Module,
@@ -246,7 +247,7 @@ def _train_one_epoch(
     total_loss = 0.0
     count      = 0
 
-    for batch_idx, (imgs, masks, _) in enumerate(loader):
+    for batch_idx, (imgs, masks, _) in enumerate(tqdm(loader, desc="Training", total=n_steps)):#in enumerate(loader):
         if n_steps is not None and batch_idx >= n_steps:
             break
 
@@ -333,7 +334,7 @@ def _run_phase1_subphase(
           f"train={len(train_records):,} / inference={len(infer_records):,} --")
     print(f"           {tracker.summary()}")
 
-    model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
+    model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES, cfg.IN_CHANNELS)
     model = model.to(device)
 
     loader      = build_dataloader(
@@ -529,7 +530,7 @@ def generate_for_arch(
 
         else:
             # -- Standard mode: train AND inference on the full dataset ---------
-            model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
+            model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES, cfg.IN_CHANNELS)
             model = model.to(device)
 
             total_steps = max(1, int(np.ceil(len(records) / cfg.BATCH_SIZE)))
@@ -597,7 +598,7 @@ def generate_for_arch(
     # we create a 3rd unbiased network here).
     if cfg.DEVICE == 'cuda':
         torch.cuda.empty_cache()
-    model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
+    model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES, cfg.IN_CHANNELS)
     model = model.to(device)
 
     # -- Blockage detection in Phase 2 -----------------------------------------
@@ -618,7 +619,7 @@ def generate_for_arch(
                 print(f"    Action: reinit weights + stochasticity")
 
                 # Reinitialize model weights to explore differently
-                model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES)
+                model = _build_model(arch, encoder_name, encoder_weights, cfg.N_CLASSES, cfg.IN_CHANNELS)
                 model = model.to(device)
                 same_target_count = 0  # Reset counter
 

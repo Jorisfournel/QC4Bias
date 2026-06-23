@@ -94,7 +94,7 @@ def get_QC_unet(n_classes=3, k=40, img_size=128, seg_proxy=False, weights_path=N
                             name='predictions')(outputs)
         model_dc = models.Model(inputs=[inputs], outputs=[outputs])
     else:
-        outputs_dsc = layers.AveragePooling2D(pool_size=(128,128))(up_decoder0)
+        outputs_dsc = layers.GlobalAveragePooling2D()(up_decoder0)
         outputs_dsc = layers.Dense(n_classes * 2, activation='sigmoid', name='predictions')(outputs_dsc)
 
         outputs_seg = layers.Conv2D(n_classes, (1,1), activation='softmax', name='segmentation')(decoder0)

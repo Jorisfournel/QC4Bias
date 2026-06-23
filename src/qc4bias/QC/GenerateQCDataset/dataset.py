@@ -141,6 +141,7 @@ def build_file_list(
     df_dataset_path: str,
     filter_ds_origin: Optional[list] = None,
     filter_pathological_group: Optional[list] = None,
+    TS: bool = False,
 ) -> list[dict]:
     """
     Build the list of (image_path, gt_path, metadata) pairs from
@@ -167,13 +168,13 @@ def build_file_list(
     missing_patients = 0
 
     for _, row in df.iterrows():
-        patient_name = row['Patient_Name']
-        ds_origin    = row['DS_Origin']
+        patient_name = row['Patient_Name'] if not TS else row['image_id']
+        ds_origin    = row['DS_Origin'] if not TS else row['institute']
 
-        patient_dir = os.path.join(dataset_root, ds_origin, patient_name)
-        img_dir     = os.path.join(patient_dir, 'images_3ch')
+        patient_dir = os.path.join(dataset_root, ds_origin, patient_name) if not TS else os.path.join(dataset_root, patient_name, 'PNG')
+        img_dir     = os.path.join(patient_dir, 'images_3ch') if not TS else os.path.join(patient_dir, 'images')
         seg_dir     = os.path.join(patient_dir, 'segmentations')
-
+       # print(img_dir)
         if not os.path.isdir(seg_dir) or not os.path.isdir(img_dir):
             missing_patients += 1
             continue
@@ -202,6 +203,7 @@ def build_file_list(
                 'DS_Origin':         ds_origin,
                 'Pathological_Group': row.get('Pathological_Group', ''),
                 'ED_or_ES':          row.get('ED_or_ES', ''),
+                'img_type': 'uint8' if not TS else 'uint16'
             })
 
     if missing_patients > 0:
@@ -235,26 +237,39 @@ class SegDataset(Dataset):
         augment: bool = True,
         n_classes: int = 5,
         class_remap: Optional[dict] = None,
+        
     ):
         self.records     = records
         self.augment     = augment
         self.n_classes   = n_classes
         self.class_remap = class_remap
-
+        
     def __len__(self) -> int:
         return len(self.records)
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, dict]:
         rec = self.records[idx]
 
-        # Load image (H,W,3) uint8
-        image = cv2.imread(rec['image_path'], cv2.IMREAD_COLOR)
-        if image is None:
-            raise FileNotFoundError(f"Image not found: {rec['image_path']}")
-        image = image.astype(np.float32) / 255.0   # -> [0, 1]
-
+        if rec['img_type'] == "uint8":
+            # Load image (H,W,3) uint8
+            image = cv2.imread(rec['image_path'], cv2.IMREAD_COLOR)
+            if image is None:
+                raise FileNotFoundError(f"Image not found: {rec['image_path']}")
+            image = image.astype(np.float32) / 255.0   # -> [0, 1]
+        elif rec['img_type'] == "uint16":
+            image = cv2.imread(rec['image_path'], -1)
+            if image is None:
+                raise FileNotFoundError(f"Image not found: {rec['image_path']}")
+            image = image.astype(np.float32) / 65535   # -> [0, 1]
+            img = np.zeros((image.shape[0], image.shape[1], 3))
+            img[:,:,0], img[:,:,1], img[:,:,2] = image, image, image
+            image = img.astype(np.float32)
         # Load GT mask (H,W) uint8
         mask = cv2.imread(rec['gt_path'], cv2.IMREAD_GRAYSCALE)
+
+        if rec['img_type'] == "uint16":
+            mask[mask != 0] = 1
+            
         if mask is None:
             raise FileNotFoundError(f"GT mask not found: {rec['gt_path']}")
         # Clip to number of classes
@@ -267,9 +282,10 @@ class SegDataset(Dataset):
         # Augmentation
         if self.augment:
             image, mask = _augment(image, mask)
-
+            #image = image.reshape((image.shape[0], image.shape[1], 1)) if rec['img_type'] == "uint16" else image
         # -> PyTorch Tensors
         # image: (3, H, W) float32
+        #print(image.shape)
         img_tensor  = torch.from_numpy(image.transpose(2, 0, 1))
         # mask: (H, W) int64
         mask_tensor = torch.from_numpy(mask.astype(np.int64))
