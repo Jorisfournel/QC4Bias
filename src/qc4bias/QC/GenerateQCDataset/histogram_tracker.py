@@ -442,14 +442,16 @@ class HistogramTracker:
             json.dump(state, f, indent=2)
 
     @classmethod
-    def load(cls, path: str) -> 'HistogramTracker':
+    def load(cls, path: str, min_count=0) -> 'HistogramTracker':
         """Reload a tracker from a JSON file (with history)."""
         with open(path) as f:
             state = json.load(f)
         tracked = state.get('tracked_classes', [state['primary_class']])
+        if min_count == 0:
+            min_count = state['min_count_per_bin']
         tracker = cls(
             n_bins=state['n_bins'],
-            min_count_per_bin=state['min_count_per_bin'],
+            min_count_per_bin=min_count,
             min_bin_coverage=state['min_bin_coverage'],
             target_n_masks=state['target_n_masks'],
             primary_class=state['primary_class'],

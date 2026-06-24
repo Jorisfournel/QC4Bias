@@ -106,7 +106,7 @@ def filter_archs(requested: list[str] | None) -> list[tuple]:
 
 # -- Check if an architecture is already completed ----------------------------
 
-def is_already_done(arch: str, encoder: str, output_dir: str) -> bool:
+def is_already_done(arch: str, encoder: str, output_dir: str, min_count: int = 0) -> bool:
     """
     Return True if the architecture CSV exists AND the histogram JSON
     indicates it is balanced.
@@ -119,7 +119,7 @@ def is_already_done(arch: str, encoder: str, output_dir: str) -> bool:
         return False
 
     from histogram_tracker import HistogramTracker
-    tracker = HistogramTracker.load(hist_path)
+    tracker = HistogramTracker.load(hist_path, min_count)
     return tracker.is_balanced()
 
 
@@ -274,7 +274,7 @@ def main():
     print(f"[run_all] {len(archs_to_run)} architecture(s) to run:")
     for arch, encoder, weights in archs_to_run:
         status = ''
-        if args.resume and is_already_done(arch, encoder, output_dir):
+        if args.resume and is_already_done(arch, encoder, output_dir, cfg.MIN_COUNT_PER_BIN):
             status = ' [ALREADY DONE - skipped]'
         elif args.resume and should_skip_phase1(arch, encoder, output_dir):
             status = ' [Resuming Phase 2]'
@@ -288,7 +288,7 @@ def main():
     for arch, encoder, weights in archs_to_run:
         model_id = f"{arch}_{encoder}"
 
-        if args.resume and is_already_done(arch, encoder, output_dir):
+        if args.resume and is_already_done(arch, encoder, output_dir, cfg.MIN_COUNT_PER_BIN):
             # Load existing df for final merge
             df_path = os.path.join(output_dir, 'dataframes', f'df_{model_id}.csv')
             if os.path.exists(df_path):
