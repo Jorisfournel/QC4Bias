@@ -43,8 +43,9 @@ IMG_SIZE = 352
 # -- Generation: adjusted for more classes ----------------------------------
 
 # Reduce target per arch (more classes = harder to balance)
-N_TARGET_MASKS_PER_ARCH = 50_000
+#N_TARGET_MASKS_PER_ARCH = 50_000
 
+N_TARGET_MASKS_PER_ARCH = 200_000
 # Histogram
 N_BINS = 20
 MIN_COUNT_PER_BIN = N_TARGET_MASKS_PER_ARCH / N_BINS

@@ -73,5 +73,9 @@ Objectifs:
 # 23 Juin 2026
 
 1. [X] Lancer en local génération base QC.
-2. [ ] Transférer base TS chez Badih: transfert commencé
-3. [ ] Lancer la génération de la base QC chez Badih.
+2. [X] Transférer base TS chez Badih: transfert commencé
+3. [X] Lancer la génération de la base QC chez Badih.
+
+# 24 Juin 2026
+
+1. [ ] Relancer avec 10 000 prédiction par sous-intervalle de DSC au lieu de 2500.
