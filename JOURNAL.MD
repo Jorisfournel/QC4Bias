@@ -78,4 +78,6 @@ Objectifs:
 
 # 24 Juin 2026
 
-1. [ ] Relancer avec 10 000 prédiction par sous-intervalle de DSC au lieu de 2500.
+1. [X] Relancer avec 10 000 prédiction par sous-intervalle de DSC au lieu de 2500.
+
+

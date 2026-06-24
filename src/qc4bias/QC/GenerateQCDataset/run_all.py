@@ -287,7 +287,7 @@ def main():
 
     for arch, encoder, weights in archs_to_run:
         model_id = f"{arch}_{encoder}"
-
+        print(cfg.MIN_COUNT_PER_BIN)
         if args.resume and is_already_done(arch, encoder, output_dir, cfg.MIN_COUNT_PER_BIN):
             # Load existing df for final merge
             df_path = os.path.join(output_dir, 'dataframes', f'df_{model_id}.csv')

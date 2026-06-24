@@ -449,6 +449,7 @@ class HistogramTracker:
         tracked = state.get('tracked_classes', [state['primary_class']])
         if min_count == 0:
             min_count = state['min_count_per_bin']
+        print("loaded min count: ", min_count)
         tracker = cls(
             n_bins=state['n_bins'],
             min_count_per_bin=min_count,
