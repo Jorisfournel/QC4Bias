@@ -135,7 +135,7 @@ def should_skip_phase1(arch: str, encoder: str, output_dir: str) -> bool:
         return False
 
     from histogram_tracker import HistogramTracker
-    tracker = HistogramTracker.load(hist_path)
+    tracker = HistogramTracker.load(hist_path, cfg.MIN_COUNT_PER_BIN)
 
     # Check if at least one Phase 2 batch (phase='target') exists
     return any(entry['phase'] == 'target' for entry in tracker.history)

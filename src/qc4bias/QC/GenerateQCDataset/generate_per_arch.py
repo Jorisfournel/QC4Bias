@@ -458,7 +458,7 @@ def generate_for_arch(
 
     if os.path.exists(hist_path):
         print(f"[{model_id}] Resuming: loading existing histogram.")
-        tracker = HistogramTracker.load(hist_path)
+        tracker = HistogramTracker.load(hist_path, cfg.MIN_COUNT_PER_BIN)
     else:
         tracked_classes = getattr(cfg, 'TRACKED_CLASSES', [cfg.PRIMARY_CLASS_FOR_BALANCE])
         tracker = HistogramTracker(
