@@ -24,6 +24,7 @@ import argparse
 import numpy as np
 import pandas as pd
 import matplotlib
+import importlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
@@ -248,6 +249,12 @@ def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
 
 def main():
     args = parse_args() 
+
+    if args.task:
+        cfg = importlib.import_module(args.task)
+        print(f"[run_all] Using config: {args.task}")
+
+    print(cfg.DF_SOURCES)
     img_size = _get_img_size()
     primary_class = _get_primary_class()
 

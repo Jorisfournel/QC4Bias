@@ -1,16 +1,9 @@
-"""
-Config expérience : legacy + image adapt hist 16-bit (images_ada, sans GMM)
-Dataset : df_merged_aphm_ada.csv (mêmes paires que df_merged_aphm.csv,
-          mais image_path → images_ada/ au lieu de images_3ch/)
-
-Lancer d'abord : python prepare_merged_df_ada.py (sur le serveur)
-"""
-import os
+from qc4bias.QC.TrainQC.config_train import *
 
 GPU_ID = '0'
 
 # ── Racine du projet sur le serveur ──────────────────────────────────────────
-_SERVER_ROOT = '/disk01/Joris/Training/qc4bias'
+SERVER_ROOT = '/disk01/Joris/Training/qc4bias'
 
 # ── Dataset ──────────────────────────────────────────────────────────────────
 DF_SOURCES = [{
