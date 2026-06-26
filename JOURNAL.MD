@@ -78,6 +78,12 @@ Objectifs:
 
 # 24 Juin 2026
 
-1. [X] Relancer avec 10 000 prédiction par sous-intervalle de DSC au lieu de 2500.
+1. [X] Relancer avec 10 000 prédiction par sous-intervalle de DSC au lieu de 2500. Modif pour prendre nouveau min_count en compte dans run_all et dans generate_per_arch : fonctionne a priori. 
 
+
+# 26 Juin 2026  
+
+1. [X] Génération des erreurs finie mais beaucoup de DSC 0 pour segformer.
+
+2. [ ] Lancer l'entraînement d'un modèle QC à moitié aveugle.
 
