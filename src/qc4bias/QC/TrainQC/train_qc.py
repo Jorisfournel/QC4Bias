@@ -38,7 +38,7 @@ os.environ['CUDA_VISIBLE_DEVICES'] = cfg.GPU_ID
 import tensorflow as tf
 from qc_model import build_qc_model, compile_model
 from qc_model_nnunet import build_qc_nnunet
-from QC.TrainQC.qc_generator_2D import QCGenerator
+from qc4bias.QC.TrainQC.qc_generator_2D import QCGenerator
 
 
 ### 
@@ -262,9 +262,9 @@ def main():
 
     # Generators
     if cfg.DIMENSION == "2D":
-        from QC.TrainQC.qc_generator_3D import QCGenerator
+        from qc4bias.QC.TrainQC.qc_generator_3D import QCGenerator
     else:
-        from QC.TrainQC.qc_generator_2D import QCGenerator
+        from qc4bias.QC.TrainQC.qc_generator_2D import QCGenerator
 
     gen_train = QCGenerator(
         df=df_train,
