@@ -92,7 +92,7 @@ def parse_args():
 
 # -- Data loading and patient-level split --------------------------------
 
-def load_and_split_sources() -> tuple[pd.DataFrame, pd.DataFrame]:
+def load_and_split_sources(cfg) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Load all DF_SOURCES, normalise to 'new' format, apply config filters,
     then perform a patient-level split stratified by DS_Origin.
@@ -265,7 +265,7 @@ def main():
 
     # Dataframes
     print("Loading and splitting data...")
-    df_train, df_test = load_and_split_sources()
+    df_train, df_test = load_and_split_sources(cfg)
 
     # Generators
     if cfg.DIMENSION == "2D":
