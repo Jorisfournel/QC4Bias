@@ -393,7 +393,7 @@ class QCGenerator(tf.keras.utils.Sequence):
         if not self.slice_position:
             return X_batch, Y_batch
         else:
-            return [X_batch, position_batch], Y_batch
+            return (X_batch, position_batch), Y_batch
 
     def _load(self, row: pd.Series) -> tuple[np.ndarray, np.ndarray]:
         if self.fmt == 'new':
