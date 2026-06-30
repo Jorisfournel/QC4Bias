@@ -277,7 +277,8 @@ def main():
         from qc4bias.QC.TrainQC.qc_generator_3D import QCGenerator
     else:
         from qc4bias.QC.TrainQC.qc_generator_2D import QCGenerator
-
+    
+    
     print(args, img_size, cfg)
     gen_train = QCGenerator(
         df=df_train,
@@ -345,7 +346,7 @@ def main():
         validation_data=gen_val,
         validation_steps=val_steps,
         callbacks=callbacks,
-        verbose=1,
+        verbose=2,
     )
 
     # Save final model

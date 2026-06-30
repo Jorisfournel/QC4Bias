@@ -31,13 +31,13 @@ N_CLASSES  = 2
 PRIMARY_CLASS = 1
 MODEL_ARCH = 'legacy'
 K_FILTERS  = 45
-IMG_SIZE  = 352
+IMG_SIZE  = 192 # 356 - > 192
 DIMENSION = '2D'
 POSITIONAL_ENCODING = True
 
 # ── Entraînement ──────────────────────────────────────────────────────────────
 BATCH_SIZE      = 12
-N_EPOCHS        = 160
+N_EPOCHS        = 100
 STEPS_PER_EPOCH = 3000
 LEARNING_RATE   = 1e-3
 LR_DECAY        = 1e-5
