@@ -24,7 +24,7 @@ SPLIT_SEED                = 42
 FILTER_DS_ORIGIN          = None
 FILTER_PATHOLOGICAL_GROUP = None
 
-TEST_MAGNETIC_STRENTH = [3.00]
+TEST_MAGNETIC_STRENGTH = [3.00]
 
 # ── Modèle ────────────────────────────────────────────────────────────────────
 N_CLASSES  = 2

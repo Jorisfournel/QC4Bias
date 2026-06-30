@@ -337,11 +337,11 @@ def main():
     ]
 
     # Training
-    print(f"\nTraining: {args.epochs} epochs x {args.steps} steps...")
+    print(f"\nTraining: {cfg.N_EPOCHS} epochs x {cfg.STEPS_PER_EPOCH} steps...")
     history = model.fit(
         gen_train,
-        epochs=args.epochs,
-        steps_per_epoch=args.steps,
+        epochs=cfg.N_EPOCHS,
+        steps_per_epoch=cfg.STEPS_PER_EPOCH,
         validation_data=gen_val,
         validation_steps=val_steps,
         callbacks=callbacks,
@@ -349,7 +349,7 @@ def main():
     )
 
     # Save final model
-    final_path = os.path.join(cfg.WEIGHTS_DIR, f'{args.model_name}_final.keras')
+    final_path = os.path.join(cfg.WEIGHTS_DIR, f'{cfg.MODEL_NAME}_final.keras')
     model.save(final_path)
     print(f"\nFinal model: {final_path}")
     print(f"Best model: {best_path}")
@@ -362,9 +362,9 @@ def main():
     # 2D evaluation
     print(f"\nEvaluating on test set ({len(df_test):,} rows)...")
     best_model = tf.keras.models.load_model(best_path)
-    df_ae = evaluate_2d(best_model, df_test, args.n_classes, img_size)
+    df_ae = evaluate_2d(best_model, df_test, cfg.N_CLASSES, img_size)
 
-    ae_path = os.path.join(cfg.RESULTS_DIR, f'df_ae_2D_{args.model_name}.csv')
+    ae_path = os.path.join(cfg.RESULTS_DIR, f'df_ae_2D_{cfg.MODEL_NAME}.csv')
     df_ae.to_csv(ae_path, index=False)
     print(f"Absolute errors saved: {ae_path}")
 
