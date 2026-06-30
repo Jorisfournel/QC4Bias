@@ -349,6 +349,7 @@ class QCGenerator(tf.keras.utils.Sequence):
 
             mask = np.clip(mask, 0, self.n_classes - 1)
             dc_primary = float(row.get(self._dc_primary_col, 1.0) or 1.0)
+
             if self.slice_position:
                 slice_position = row['Slice_Position']
 
@@ -384,15 +385,18 @@ class QCGenerator(tf.keras.utils.Sequence):
 
             # -- Assemble input ------------------------------------------
             X_batch[b, :, :, 0]  = img
+            X_batch[b, :, :, 1:] = mask_oh
+
+            # Position encoding if present
             if self.slice_position:
                 position_batch[b,:] = slice_position
-            X_batch[b, :, :, 1:] = mask_oh
 
             # -- Target vector -------------------------------------------
             Y_batch[b, 0, 0, :] = _build_target(row, self.n_classes, self.fmt)
         if not self.slice_position:
             return X_batch, Y_batch
         else:
+            #print(X_batch.shape, position_batch.shape)
             return (X_batch, position_batch), Y_batch
 
     def _load(self, row: pd.Series) -> tuple[np.ndarray, np.ndarray]:

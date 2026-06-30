@@ -281,7 +281,7 @@ def main():
     print(args, img_size, cfg)
     gen_train = QCGenerator(
         df=df_train,
-        n_classes=cfg.BATCH_SIZE,
+        n_classes=cfg.N_CLASSES,
         img_size=img_size,
         batch_size=cfg.BATCH_SIZE,
         augment=True,
@@ -296,7 +296,7 @@ def main():
     val_steps = max(50, len(df_test) // cfg.BATCH_SIZE)
     gen_val = QCGenerator(
         df=df_test,
-        n_classes=cfg.BATCH_SIZE,
+        n_classes=cfg.N_CLASSES,
         img_size=img_size,
         batch_size=cfg.BATCH_SIZE,
         augment=False,
