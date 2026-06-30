@@ -85,5 +85,26 @@ Objectifs:
 
 1. [X] Génération des erreurs finie mais beaucoup de DSC 0 pour segformer.
 
-2. [ ] Lancer l'entraînement d'un modèle QC à moitié aveugle.
+2. [X] Lancer l'entraînement d'un modèle QC à moitié aveugle.
 
+# 29 Juin 2026
+
+1. [X] Entraînement terminé (160 époques de 6000 itérations).
+
+2. [ ] Performances test? Patients test?
+
+- Rien de sauvé dans results/ pourquoi?  from QC.TrainQC.qc_generator_2D import _load_new, _build_target
+ModuleNotFoundError: No module named 'QC'
+
+- [train_qc] Architecture: LEGACY, img_size=128, n_classes=3, pos_enc=False : ???
+
+3. [ ] 
+    - Séparer patients test avec modalité différence en vue de l'expérience. 
+    - Corriger les incohérences du code (cfg, modèle, générateur)
+
+# 30 Juin 2026
+
+
+1. [ ] 
+    - [ ] Séparer patients test avec champ 3 Tesla (magnetic_field_strength == 3.00)
+    - Corriger les incohérences du code (cfg [ ], modèle [ ], générateur [ ])

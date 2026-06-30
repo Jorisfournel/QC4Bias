@@ -32,6 +32,7 @@ os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
+
 import config_train as cfg
 
 os.environ['CUDA_VISIBLE_DEVICES'] = cfg.GPU_ID
@@ -188,7 +189,7 @@ def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
     Batched inference on the test set, computing 2D absolute errors.
     The DF is always in 'new' format after normalisation by load_and_split_sources.
     """
-    from QC.TrainQC.qc_generator_2D import _load_new, _build_target
+    from qc4bias.QC.TrainQC.qc_generator_2D import _load_new, _build_target
 
     rows = []
     x_batch = []
@@ -268,7 +269,7 @@ def main():
     df_train, df_test = load_and_split_sources(cfg)
 
     # Generators
-    if cfg.DIMENSION == "2D":
+    if cfg.DIMENSION == "3D":
         from qc4bias.QC.TrainQC.qc_generator_3D import QCGenerator
     else:
         from qc4bias.QC.TrainQC.qc_generator_2D import QCGenerator

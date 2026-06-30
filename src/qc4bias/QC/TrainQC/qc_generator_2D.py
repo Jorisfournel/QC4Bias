@@ -240,7 +240,7 @@ def apply_geometric_augmentation(
 def apply_intensity_augmentation(img: np.ndarray) -> np.ndarray:
     """Intensity augmentation: bias field only."""
     if random.random() < 0.80:
-        mag = random.uniform(0.4, 1.2)
+        mag = random.uniform(0.4, 2)
         img = _bias_field(img, magnitude=mag)
     return img
 
@@ -293,6 +293,7 @@ class QCGenerator(tf.keras.utils.Sequence):
         img_root:  str = '',
         data_root: str = '',
         synth_gmm_cfg: dict | None = None,
+        slice_position: bool = False,
     ):
         self.df               = df.reset_index(drop=True)
         self.n_classes        = n_classes
@@ -306,6 +307,7 @@ class QCGenerator(tf.keras.utils.Sequence):
         self.img_root         = img_root
         self.data_root        = data_root
         self.fmt              = detect_format(df)
+        self.slice_position   = slice_position
 
         self._dc_primary_col = f'dc_class{primary_class}'
 
@@ -332,6 +334,9 @@ class QCGenerator(tf.keras.utils.Sequence):
 
         X_batch = np.zeros((self.batch_size, sz, sz, self.n_classes + 1),
                            dtype=np.float32)
+        if self.slice_position:
+            position_batch = np.zeros((self.batch_size, 1),
+                           dtype=np.float32)
         Y_batch = np.zeros((self.batch_size, 1, 1, 2 * self.n_classes),
                            dtype=np.float32)
 
@@ -344,6 +349,8 @@ class QCGenerator(tf.keras.utils.Sequence):
 
             mask = np.clip(mask, 0, self.n_classes - 1)
             dc_primary = float(row.get(self._dc_primary_col, 1.0) or 1.0)
+            if self.slice_position:
+                slice_position = row['Slice_Position']
 
             # -- Geometric augmentation ----------------------------------
             if self.augment:
@@ -377,12 +384,16 @@ class QCGenerator(tf.keras.utils.Sequence):
 
             # -- Assemble input ------------------------------------------
             X_batch[b, :, :, 0]  = img
+            if self.slice_position:
+                position_batch[b,:] = slice_position
             X_batch[b, :, :, 1:] = mask_oh
 
             # -- Target vector -------------------------------------------
             Y_batch[b, 0, 0, :] = _build_target(row, self.n_classes, self.fmt)
-
-        return X_batch, Y_batch
+        if not self.slice_position:
+            return X_batch, Y_batch
+        else:
+            return [X_batch, position_batch], Y_batch
 
     def _load(self, row: pd.Series) -> tuple[np.ndarray, np.ndarray]:
         if self.fmt == 'new':

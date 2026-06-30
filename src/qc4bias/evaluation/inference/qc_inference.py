@@ -97,6 +97,20 @@ def AddSlicePosition(metrics, column='names'):
     return metrics
 
 
+def AddSlicePositionTS(metrics):
+    """Compute slice position categories (1-9) from slice index."""
+    
+    def assign_category(row):
+
+        total_slices = len(glob(os.path.join(os.path.dirname(row.image_path), '*')))
+        current_index = int(os.path.basename(row.image_path).split('_')[-1].split('.')[0])
+        
+        return int(((current_index - 1) / (total_slices - 1)) * 15) + 1
+
+    metrics['Slice_Position'] = metrics.apply(assign_category, axis=1)
+
+    return metrics
+
 # -- Model loading -----------------------------------------------------------
 
 def load_qc_model(weights_path, n_classes=3, k=40, img_size=128, arch='unet'):

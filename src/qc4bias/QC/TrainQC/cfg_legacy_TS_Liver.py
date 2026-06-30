@@ -7,7 +7,8 @@ SERVER_ROOT = '/disk01/Joris/Training/qc4bias'
 
 # ── Dataset ──────────────────────────────────────────────────────────────────
 DF_SOURCES = [{
-    'path':   '/disk01/Joris/Data/QC4Bias/TS/TS_QCDS/df_global.csv',
+    'path':   '/disk01/Joris/Data/QC4Bias/TS/TS_QCDS/df_global_pos.csv',
+    #'path':   '/TS_QCDS/df_global.csv',
     'format': 'new',
 }]
 
@@ -23,17 +24,21 @@ SPLIT_SEED                = 42
 FILTER_DS_ORIGIN          = None
 FILTER_PATHOLOGICAL_GROUP = None
 
+TEST_MAGNETIC_STRENTH = [3.00]
+
 # ── Modèle ────────────────────────────────────────────────────────────────────
 N_CLASSES  = 2
+PRIMARY_CLASS = 1
 MODEL_ARCH = 'legacy'
 K_FILTERS  = 45
-IMG_SIZE   = 352
+IMG_SIZE  = 352
 DIMENSION = '2D'
+POSITIONAL_ENCODING = True
 
 # ── Entraînement ──────────────────────────────────────────────────────────────
 BATCH_SIZE      = 12
 N_EPOCHS        = 160
-STEPS_PER_EPOCH = 6000
+STEPS_PER_EPOCH = 3000
 LEARNING_RATE   = 1e-3
 LR_DECAY        = 1e-5
 MODEL_NAME      = 'QCUNet_2D_TS'
