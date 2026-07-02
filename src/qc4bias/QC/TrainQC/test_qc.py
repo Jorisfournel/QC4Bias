@@ -189,7 +189,7 @@ def save_training_curve(history, save_path: str):
 # -- 2D evaluation on test set ------------------------------------------
 
 def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
-                img_size: int = 128, batch_size: int = 32):
+                img_size: int = 128, batch_size: int = 32, use_slice_position: bool = False):
     """
     Batched inference on the test set, computing 2D absolute errors.
     The DF is always in 'new' format after normalisation by load_and_split_sources.
@@ -209,8 +209,13 @@ def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
         mask = np.clip(mask, 0, n_classes - 1)
         mask_oh = np.eye(n_classes, dtype=np.float32)[mask]
         x = np.zeros((img_size, img_size, n_classes + 1), dtype=np.float32)
+
         x[:, :, 0]  = img
         x[:, :, 1:] = mask_oh
+
+        if use_slice_position:
+            slice_position = row['Slice_Position']
+            x = (x, slice_position)
 
         x_batch.append(x)
         rows_meta.append(row)
@@ -309,7 +314,7 @@ def main():
     # 2D evaluation
     print(f"\nEvaluating on test set ({len(df_test):,} rows)...")
     best_model = tf.keras.models.load_model('/disk01/Joris/Experiments/QC4Bias/TS/Liver_AllOrgans_2D/weights/QCUNet_2D_TS_best.keras')
-    df_ae = evaluate_2d(best_model, df_test, cfg.N_CLASSES, img_size)
+    df_ae = evaluate_2d(best_model, df_test, cfg.N_CLASSES, img_size, use_slice_position=cfg.POSITIONAL_ENCODING)
 
     ae_path = os.path.join(cfg.RESULTS_DIR, f'df_ae_2D_{cfg.MODEL_NAME}.csv')
     df_ae.to_csv(ae_path, index=False)
