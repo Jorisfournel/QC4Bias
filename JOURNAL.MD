@@ -105,6 +105,10 @@ ModuleNotFoundError: No module named 'QC'
 # 30 Juin 2026
 
 
-1. [ ] 
-    - [ ] Séparer patients test avec champ 3 Tesla (magnetic_field_strength == 3.00)
+1. [X] 
+    - [X] Séparer patients test avec champ 3 Tesla (magnetic_field_strength == 3.00)
     - Corriger les incohérences du code (cfg [ ], modèle [ ], générateur [ ])
+
+# 2 Juillet 2026
+
+[ ] Faire fonctionner le testing QC en 2D et 3D.

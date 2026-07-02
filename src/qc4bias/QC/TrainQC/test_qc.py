@@ -198,6 +198,7 @@ def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
 
     rows = []
     x_batch = []
+    pos_batch = []
     rows_meta = []
 
     for idx, (_, row) in enumerate(df_test.iterrows()):
@@ -215,7 +216,7 @@ def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
 
         if use_slice_position:
             slice_position = row['Slice_Position']
-            x = (x, slice_position)
+            pos_batch.append(slice_position)
 
         x_batch.append(x)
         rows_meta.append(row)
@@ -223,7 +224,11 @@ def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
         # Batch prediction
         if len(x_batch) == batch_size or idx == len(df_test) - 1:
             x_batch_arr = np.array(x_batch)
-            preds = model.predict(x_batch_arr, verbose=0)
+            if use_slice_position:
+                pos_batch_arr = np.array(pos_batch)
+                preds = model.predict((x_batch_arr, pos_batch_arr), verbose=0)
+            else:   
+                preds = model.predict(x_batch_arr, verbose=0)
 
             for pred, row_meta in zip(preds, rows_meta):
                 pred_flat = pred.flatten()
