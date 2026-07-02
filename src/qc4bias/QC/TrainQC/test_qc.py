@@ -27,8 +27,8 @@ import matplotlib.pyplot as plt
 
 os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'
 
-sys.path.insert(0, os.path.dirname(__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
+#sys.path.insert(0, os.path.dirname(__file__))
+#sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 import config_train as cfg
 
@@ -247,7 +247,7 @@ def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
 
             x_batch = []
             rows_meta = []
-
+            pos_batch = []
             if (idx + 1) % 5000 == 0:
                 print(f"  {idx + 1:,} / {len(df_test):,} rows evaluated")
 
@@ -304,21 +304,25 @@ def main():
         slice_position=cfg.POSITIONAL_ENCODING,
     )
 
-    val_steps = max(50, len(df_test) // cfg.BATCH_SIZE)
-    gen_val = QCGenerator(
+    val_steps = max(350, len(df_test) // cfg.BATCH_SIZE)
+    gen_test = QCGenerator(
         df=df_test,
         n_classes=cfg.N_CLASSES,
-        img_size=img_size,
+        img_size=cfg.IMG_SIZE,
         batch_size=cfg.BATCH_SIZE,
         augment=False,
         p_zero_image=0.0,
         steps_per_epoch=val_steps,
         slice_position=cfg.POSITIONAL_ENCODING,
+        idx_random=False,
     )
 
     # 2D evaluation
     print(f"\nEvaluating on test set ({len(df_test):,} rows)...")
     best_model = tf.keras.models.load_model('/disk01/Joris/Experiments/QC4Bias/TS/Liver_AllOrgans_2D/weights/QCUNet_2D_TS_best.keras')
+    
+    test_preds = best_model.predict(gen_test, verbose=1)
+    
     df_ae = evaluate_2d(best_model, df_test, cfg.N_CLASSES, img_size, use_slice_position=cfg.POSITIONAL_ENCODING)
 
     ae_path = os.path.join(cfg.RESULTS_DIR, f'df_ae_2D_{cfg.MODEL_NAME}.csv')

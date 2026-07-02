@@ -294,6 +294,7 @@ class QCGenerator(tf.keras.utils.Sequence):
         data_root: str = '',
         synth_gmm_cfg: dict | None = None,
         slice_position: bool = False,
+        idx_random: bool = True,
     ):
         self.df               = df.reset_index(drop=True)
         self.n_classes        = n_classes
@@ -308,7 +309,7 @@ class QCGenerator(tf.keras.utils.Sequence):
         self.data_root        = data_root
         self.fmt              = detect_format(df)
         self.slice_position   = slice_position
-
+        self.random = idx_random
         self._dc_primary_col = f'dc_class{primary_class}'
 
         # SynthGMM: replace MRI with a synthetic image
@@ -329,7 +330,12 @@ class QCGenerator(tf.keras.utils.Sequence):
 
     def __getitem__(self, _idx: int):
         """Return a random batch (independent of _idx)."""
-        indices = np.random.randint(0, len(self.df), self.batch_size)
+        if self.random:
+
+            indices = np.random.randint(0, len(self.df), self.batch_size)
+        else:
+            indices = np.arange(_idx * self.batch_size,(_idx + 1) * self.batch_size) % len(self.df)    
+            
         sz = self.img_size
 
         X_batch = np.zeros((self.batch_size, sz, sz, self.n_classes + 1),
