@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 import config_train as cfg
 
-os.environ['CUDA_VISIBLE_DEVICES'] = cfg.GPU_ID
+os.environ['CUDA_VISIBLE_DEVICES'] = "1"#cfg.GPU_ID
 
 import tensorflow as tf
 from qc_model import build_qc_model, compile_model
@@ -251,6 +251,115 @@ def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
     return df_ae
 
 
+
+def evaluate_qc_model(cfg, preds_test, df_test, n_classes):
+
+
+    preds_test = preds_test[:len(df_test)+1, 0,0,:] # égaliser le vecteur de prédictions avec le nombre de cas test. 
+
+    df_test = df_test.iloc[:len(preds_test)]
+    columns = ['dc_class'+str(i) for i in range(n_classes)] + ['mvsf_class'+str(i) for i in range(n_classes)]
+    df_preds = pd.DataFrame(data=preds_test, columns=columns)
+
+    g = df_test.groupby(['model_id', 'epoch', 'target_dsc', 'Patient_Name', 'dc3d_class1'])
+
+    preds_3D = []
+    gt_3D = []
+
+    for classe in range(n_classes):
+        if classe == 0:
+            continue
+        
+        print(f"Calculating 3D DSC for class {classe}...")
+
+        for n, [key, df_sujet] in enumerate(g):
+
+            idx = df_sujet.index
+            preds_sujet = df_preds.iloc[idx]
+            
+            # if n == 4 or n==3:
+            #     #print(preds_sujet)
+            #     print(key, df_test.iloc[idx].pred_path.values)
+            # if n > 4:
+            #     break
+            pred_mvsf = preds_sujet['mvsf_class'+str(classe)].values
+            pred_dc   = preds_sujet['dc_class'+str(classe)].values
+
+            mvsf = ((pred_mvsf * 2) - 1) * 2
+            x = df_sujet[f'somme_pixels_class{classe}'].values
+            y = x * ((2 - mvsf) / (2 + mvsf))
+            X = x.sum()
+            Y = y.sum()
+            XuY = (pred_dc * (x + y)).sum()
+
+            DSC_3D = XuY / (X + Y)
+            preds_3D.append(DSC_3D)
+            gt_3D.append(df_sujet.iloc[0].dc3d_class1)
+
+            #print(DSC_3D, df_sujet.iloc[0].dc3d_class1)
+        
+    
+        df_pred_3D = pd.DataFrame(data={'pred_3D': preds_3D, 'gt_3D': gt_3D})
+        MAE_3D = np.abs(df_pred_3D['pred_3D'] - df_pred_3D['gt_3D']).mean()
+        MAE_2D = np.abs(df_preds['dc_class1'] - df_test['dc_class1']).mean()
+        print(f"MAE 2D: {MAE_2D:.4f}")
+        print(f"MAE 3D: {MAE_3D:.4f}")
+
+        for df in [df_test, df_preds, df_pred_3D]:
+            df.to_csv(os.path.join(cfg.RESULTS_DIR, f'df_{d.name}_{cfg.MODEL_NAME}.csv'), index=False)
+            print(f"Saved: {os.path.join(cfg.RESULTS_DIR, f'df_{d.name}_{cfg.MODEL_NAME}.csv')}")
+
+    # Save scatter plot of gt vs pred for 3D DSC and 2D DSC with diagonal line and correlation coefficient
+    plt.figure(figsize=(12, 5))
+    plt.subplot(1, 2, 1)
+    plt.scatter(df_test['dc_class1'], df_preds['dc_class1'], alpha=0.5)
+    corr_2d = np.corrcoef(df_test['dc_class1'], df_preds['dc_class1'])[0, 1]
+    plt.text(0.1, 0.9, f'Corr: {corr_2d:.2f}', transform=plt.gca().transAxes)
+    plt.plot([0, 1], [0, 1], 'k--')
+    plt.xlabel('GT 2D DSC')
+    plt.ylabel('Pred 2D DSC')
+    plt.title('2D DSC: GT vs Pred')     
+    plt.subplot(1, 2, 2)
+    plt.scatter(df_pred_3D['gt_3D'], df_pred_3D['pred_3D'], alpha=0.5)
+    corr_3d = np.corrcoef(df_pred_3D['gt_3D'], df_pred_3D['pred_3D'])[0, 1]
+    plt.text(0.1, 0.9, f'Corr: {corr_3d:.2f}', transform=plt.gca().transAxes)
+    plt.plot([0, 1], [0, 1], 'k--')
+    plt.xlabel('GT 3D DSC')
+    plt.ylabel('Pred 3D DSC')
+    plt.title('3D DSC: GT vs Pred')
+    plt.tight_layout()
+    plt.savefig(os.path.join(cfg.FIGURES_DIR, f'scatter_gt_pred_{cfg.MODEL_NAME}.png'), dpi=150)
+    print(f"Saved: {os.path.join(cfg.FIGURES_DIR, f'scatter_gt_pred_{cfg.MODEL_NAME}.png')}")
+    plt.close()
+    
+
+def add_sums(df: pd.DataFrame, n_classes: int) -> pd.DataFrame:
+    
+    sums = {}
+    
+    for classe in range(n_classes):
+        sums[classe] = []
+
+    for pred_path in df['pred_path']:
+            
+        if not os.path.exists(pred_path):
+            print(f"Warning: pred_path does not exist: {pred_path}")
+        
+        pred = cv2.imread(pred_path, cv2.IMREAD_GRAYSCALE)
+        
+        for classe in range(n_classes):
+        
+            pred_classe = (pred == classe).astype(np.uint8)
+            sums[classe].append(pred_classe.sum())
+
+    for classe in range(n_classes):
+        df[f'somme_pixels_class{classe}'] = sums[classe]
+    
+    return df
+
+
+
+
 # -- Main ----------------------------------------------------------------
 
 def main():
@@ -271,6 +380,7 @@ def main():
     # Dataframes
     print("Loading and splitting data...")
     df_train, df_test = load_and_split_sources(cfg)
+    df_test = add_sums(df_test, cfg.N_CLASSES)
 
     # Generators
     if cfg.DIMENSION == "3D":
@@ -295,6 +405,7 @@ def main():
     )
 
     val_steps = max(50, len(df_test) // cfg.BATCH_SIZE)
+    
     gen_val = QCGenerator(
         df=df_test,
         n_classes=cfg.N_CLASSES,
@@ -311,7 +422,6 @@ def main():
     model = build_model(cfg.N_CLASSES, img_size, positional_enc)
     model = compile_model(model, lr=cfg.LEARNING_RATE, decay=cfg.LR_DECAY)
     
-
     # Callbacks
     best_path = os.path.join(cfg.WEIGHTS_DIR, f'{cfg.MODEL_NAME}_best.keras')
 
@@ -346,10 +456,10 @@ def main():
         validation_data=gen_val,
         validation_steps=val_steps,
         callbacks=callbacks,
-        verbose=2,
+        verbose=1,
     )
 
-    # Save final model
+    # # Save final model
     final_path = os.path.join(cfg.WEIGHTS_DIR, f'{cfg.MODEL_NAME}_final.keras')
     model.save(final_path)
     print(f"\nFinal model: {final_path}")
@@ -363,12 +473,30 @@ def main():
     # 2D evaluation
     print(f"\nEvaluating on test set ({len(df_test):,} rows)...")
     best_model = tf.keras.models.load_model(best_path)
-    df_ae = evaluate_2d(best_model, df_test, cfg.N_CLASSES, img_size)
+    
+    df_test = df_test.iloc[:12000]
+    if not val_steps:
+        val_steps = max(350, len(df_test) // cfg.BATCH_SIZE)
 
-    ae_path = os.path.join(cfg.RESULTS_DIR, f'df_ae_2D_{cfg.MODEL_NAME}.csv')
-    df_ae.to_csv(ae_path, index=False)
-    print(f"Absolute errors saved: {ae_path}")
+    gen_test = QCGenerator(
+        df=df_test,
+        n_classes=cfg.N_CLASSES,
+        img_size=cfg.IMG_SIZE,
+        batch_size=cfg.BATCH_SIZE,
+        augment=False,
+        p_zero_image=0.0,
+        steps_per_epoch=val_steps,
+        slice_position=cfg.POSITIONAL_ENCODING,
+        idx_random=False,
+    )
+    # 2. Faire la prédiction sur le générateur test
 
+    preds_test = best_model.predict(gen_test, verbose=1)
+    print('Calculate MAE 2D and 3D...')
+    evaluate_qc_model(cfg, preds_test, df_test, cfg.N_CLASSES)
+
+
+    
 
 if __name__ == '__main__':
     main()

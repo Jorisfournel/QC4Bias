@@ -7,13 +7,13 @@ SERVER_ROOT = '/disk01/Joris/Training/qc4bias'
 
 # ── Dataset ──────────────────────────────────────────────────────────────────
 DF_SOURCES = [{
-    'path':   '/disk01/Joris/Data/QC4Bias/TS/TS_QCDS/df_global_pos.csv',
+    'path':   '/disk01/Joris/Data/QC4Bias/TS/TS_QCDS/df_global_pos_corrected.csv',
     #'path':   '/TS_QCDS/df_global.csv',
     'format': 'new',
 }]
 
 # ── Sorties ───────────────────────────────────────────────────────────────────
-OUTPUT_DIR  = '/disk01/Joris/Experiments/QC4Bias/TS/Liver_AllOrgans_2D/'
+OUTPUT_DIR  = '/disk01/Joris/Experiments/QC4Bias/TS/Liver_AllOrgans_2D_Corrected/'
 WEIGHTS_DIR = os.path.join(OUTPUT_DIR, 'weights')
 RESULTS_DIR = os.path.join(OUTPUT_DIR, 'results')
 FIGURES_DIR = os.path.join(OUTPUT_DIR, 'figures')
@@ -37,7 +37,7 @@ POSITIONAL_ENCODING = True
 
 # ── Entraînement ──────────────────────────────────────────────────────────────
 BATCH_SIZE      = 12
-N_EPOCHS        = 150
+N_EPOCHS        = 1#150
 STEPS_PER_EPOCH = 3000
 LEARNING_RATE   = 1e-3
 LR_DECAY        = 1e-5

@@ -211,6 +211,7 @@ def infer_and_compute_metrics(
 def recompute_metrics(
     dataframe: pd.DataFrame,
     n_classes: int = 3,
+    save_path: str = None,
 ) -> pd.DataFrame:
     """
     Recompute 2D metrics from saved prediction and GT PNG paths in a dataframe.
@@ -226,16 +227,55 @@ def recompute_metrics(
     pd.DataFrame with 2D metric columns added/updated.
     """
     rows = []
-    for _, row in dataframe.iterrows():
-        pred = cv2.imread(row['pred_path'], cv2.IMREAD_GRAYSCALE)
-        gt   = cv2.imread(row['gt_path'],   cv2.IMREAD_GRAYSCALE)
-        if pred is None or gt is None:
-            rows.append(row.to_dict())
-            continue
-        pred = np.clip(pred, 0, n_classes - 1).astype(np.uint8)
-        gt   = np.clip(gt,   0, n_classes - 1).astype(np.uint8)
-        metrics = compute_metrics_2d(pred, gt, n_classes)
-        r = row.to_dict()
-        r.update(metrics)
-        rows.append(r)
+
+    # Point de départ: dataframe avec des lignes en double.
+
+    # 1. Dédupliquer sur les chemins de prédiction.
+    dataframe = dataframe.drop_duplicates(subset=['pred_path']).reset_index(drop=True)
+
+    # 2. Recalculer métriques 2D et 3D par patient.
+    g = dataframe.groupby(['model_id', 'epoch', 'target_dsc', 'Patient_Name'])
+
+    for n, [key, df_sujet] in enumerate(g):
+
+        if n %10 == 0:
+            print(key)
+        if len(df_sujet) > 150:
+            print(f"Warning: {len(df_sujet)} slices for {key}. Skipping.")
+            continue    
+        idx = df_sujet.index
+        rows_sujet = []
+        preds, gts = [], []
+        for _, row in df_sujet.iterrows():
+            pred = cv2.imread(row['pred_path'], cv2.IMREAD_GRAYSCALE)
+            gt   = cv2.imread(row['gt_path'],   cv2.IMREAD_GRAYSCALE)
+            if pred is None or gt is None:
+                rows_sujet.append(row.to_dict())
+                continue
+            pred = np.clip(pred, 0, n_classes - 1).astype(np.uint8)
+            gt   = np.clip(gt,   0, n_classes - 1).astype(np.uint8)
+            metrics = compute_metrics_2d(pred, gt, n_classes)
+            preds.append(pred)
+            gts.append(gt)
+            r = row.to_dict()
+            r.update(metrics)
+            rows_sujet.append(r)
+
+        preds_vol = np.stack(preds, axis=0)   # (Z, H, W)
+        gts_vol   = np.stack(gts,   axis=0)
+
+        for c in range(n_classes):
+
+            pred_c = (preds_vol == c)
+            gt_c   = (gts_vol   == c)
+
+            dc   = _dsc(pred_c, gt_c)
+            mvsf = _mvsf(pred_c, gt_c)
+
+            for r in rows_sujet:
+                r[f'dc_class{c}']   = dc
+                r[f'mvsf_class{c}'] = mvsf
+
+        rows = rows + rows_sujet
+
     return pd.DataFrame(rows)

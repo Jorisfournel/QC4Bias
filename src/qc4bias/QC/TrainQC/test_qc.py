@@ -188,6 +188,78 @@ def save_training_curve(history, save_path: str):
 
 # -- 2D evaluation on test set ------------------------------------------
 
+import cv2
+
+
+
+
+def evaluate_qc_model(cfg, preds_test, df_test, n_classes, val_steps=False):
+
+# if True:
+#     df_test_2 = df_test.copy()
+#     df_test = df_test_chop
+#     # 1. Définir générateur test
+
+
+
+    # 3. Récupérer les prédictions et les mettre dans un DataFrame avec les colonnes correspondantes
+    
+if True:
+    
+    preds_test = preds_test[:len(df_test)+1, 0,0,:] # égaliser le vecteur de prédictions avec le nombre de cas test. 
+if True:
+    df_test = df_test.iloc[:len(preds_test)]
+    columns = ['dc_class'+str(i) for i in range(n_classes)] + ['mvsf_class'+str(i) for i in range(n_classes)]
+    df_preds = pd.DataFrame(data=preds_test, columns=columns)
+
+if True:
+    g = df_test.groupby(['model_id', 'epoch', 'target_dsc', 'Patient_Name', 'dc3d_class1'])
+
+#if True:
+    preds_3D = []
+    gt_3D = []
+
+    for classe in range(n_classes):
+        if classe == 0:
+            continue
+        
+        print(f"Calculating 3D DSC for class {classe}...")
+
+        for n, [key, df_sujet] in enumerate(g):
+
+            idx = df_sujet.index
+            preds_sujet = df_preds.iloc[idx]
+            
+            # if n == 4 or n==3:
+            #     #print(preds_sujet)
+            #     print(key, df_test.iloc[idx].pred_path.values)
+            # if n > 4:
+            #     break
+            pred_mvsf = preds_sujet['mvsf_class'+str(classe)].values
+            pred_dc   = preds_sujet['dc_class'+str(classe)].values
+
+            mvsf = ((pred_mvsf * 2) - 1) * 2
+            x = df_sujet[f'somme_pixels_class{classe}'].values
+            y = x * ((2 - mvsf) / (2 + mvsf))
+            X = x.sum()
+            Y = y.sum()
+            XuY = (pred_dc * (x + y)).sum()
+
+            DSC_3D = XuY / (X + Y)
+            preds_3D.append(DSC_3D)
+            gt_3D.append(df_sujet.iloc[0].dc3d_class1)
+
+            print(DSC_3D, df_sujet.iloc[0].dc3d_class1)
+        
+ 
+        df_pred_3D = pd.DataFrame(data={'pred_3D': preds_3D, 'gt_3D': gt_3D})
+        MAE_3D = np.abs(df_pred_3D['pred_3D'] - df_pred_3D['gt_3D']).mean()
+        MAE_2D = np.abs(df_preds['dc_class1'] - df_test['dc_class1']).mean()
+        print(f"MAE 2D: {MAE_2D:.4f}")
+        print(f"MAE 3D: {MAE_3D:.4f}")
+
+
+
 def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
                 img_size: int = 128, batch_size: int = 32, use_slice_position: bool = False):
     """
@@ -260,6 +332,30 @@ def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
             print(f"  MAE MVSF class{i}: {df_ae[f'ae_mvsf{i}'].mean():.4f}")
     return df_ae
 
+def add_sums(df: pd.DataFrame, n_classes: int) -> pd.DataFrame:
+    
+    sums = {}
+    
+    for classe in range(n_classes):
+        sums[classe] = []
+
+    for pred_path in df['pred_path']:
+            
+        if not os.path.exists(pred_path):
+            print(f"Warning: pred_path does not exist: {pred_path}")
+        
+        pred = cv2.imread(pred_path, cv2.IMREAD_GRAYSCALE)
+        
+        for classe in range(n_classes):
+        
+            pred_classe = (pred == classe).astype(np.uint8)
+            sums[classe].append(pred_classe.sum())
+
+    for classe in range(n_classes):
+        df[f'somme_pixels_class{classe}'] = sums[classe]
+    
+    return df
+
 
 # -- Main ----------------------------------------------------------------
 
@@ -267,7 +363,7 @@ def main():
     args = parse_args() 
 
     if args.config:
-        cfg = importlib.import_module(args.config)
+        cfg = importlib.import_module(args.config) #cfg = importlib.import_module('cfg_legacy_TS_Liver')
         print(f"[run_all] Using config: {args.config}")
 
     
@@ -281,6 +377,8 @@ def main():
     # Dataframes
     print("Loading and splitting data...")
     df_train, df_test = load_and_split_sources(cfg)
+
+    df_test = add_sums(df_test, cfg.N_CLASSES)
 
     # Generators
     if cfg.DIMENSION == "3D":
@@ -306,13 +404,13 @@ def main():
 
     val_steps = max(350, len(df_test) // cfg.BATCH_SIZE)
     gen_test = QCGenerator(
-        df=df_test,
+        df=df_test_chop,
         n_classes=cfg.N_CLASSES,
         img_size=cfg.IMG_SIZE,
         batch_size=cfg.BATCH_SIZE,
         augment=False,
         p_zero_image=0.0,
-        steps_per_epoch=val_steps,
+        steps_per_epoch=833,#val_steps,
         slice_position=cfg.POSITIONAL_ENCODING,
         idx_random=False,
     )
@@ -321,8 +419,8 @@ def main():
     print(f"\nEvaluating on test set ({len(df_test):,} rows)...")
     best_model = tf.keras.models.load_model('/disk01/Joris/Experiments/QC4Bias/TS/Liver_AllOrgans_2D/weights/QCUNet_2D_TS_best.keras')
     
-    test_preds = best_model.predict(gen_test, verbose=1)
-    
+    preds_test = best_model.predict(gen_test, verbose=1)
+    test_ae = np.abs(test_preds - gen_test.targets)
     df_ae = evaluate_2d(best_model, df_test, cfg.N_CLASSES, img_size, use_slice_position=cfg.POSITIONAL_ENCODING)
 
     ae_path = os.path.join(cfg.RESULTS_DIR, f'df_ae_2D_{cfg.MODEL_NAME}.csv')

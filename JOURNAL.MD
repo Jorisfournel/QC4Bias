@@ -111,4 +111,16 @@ ModuleNotFoundError: No module named 'QC'
 
 # 2 Juillet 2026
 
-[ ] Faire fonctionner le testing QC en 2D et 3D.
+[X] Faire fonctionner le testing QC en 2D et 3D.
+[X] Test a priori: MAE 2D 4.5% 3D 3.5%.
+
+Problèmes: [ ] recalculer les DSC 2D et 3D pour segformer. 
+
+# 3 Juillet 2026
+
+Point actuel: - [X] Base de total segmentator pré-traitée
+              - [X] Base de contrôle qualité générée pour trois architectures (erreur ici sur segformer)
+              - [X] Modèle de QC entraîné sur TS. 
+
+But du jour: - [ ] Recalculer les métriques pour segformer et remplacer df_global_pos.csv
+             - [X] Mettre à jour le fichier train_qc.py avec toutes les mises à jour test. [ ] Tester la fonction evaluate. [ ] Tester le pipeline train avec époque 1.
