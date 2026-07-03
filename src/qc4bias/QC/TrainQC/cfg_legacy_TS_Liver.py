@@ -37,7 +37,7 @@ POSITIONAL_ENCODING = True
 
 # ── Entraînement ──────────────────────────────────────────────────────────────
 BATCH_SIZE      = 12
-N_EPOCHS        = 1#150
+N_EPOCHS        = 150
 STEPS_PER_EPOCH = 3000
 LEARNING_RATE   = 1e-3
 LR_DECAY        = 1e-5

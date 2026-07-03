@@ -381,7 +381,7 @@ def main():
     # Dataframes
     print("Loading and splitting data...")
     df_train, df_test = load_and_split_sources(cfg)
-    df_test = df_test.iloc[:12000]
+    #df_test = df_test.iloc[:12000]
     df_test = add_sums(df_test, cfg.N_CLASSES)
 
     # Generators
@@ -454,11 +454,11 @@ def main():
     history = model.fit(
         gen_train,
         epochs=cfg.N_EPOCHS,
-        steps_per_epoch=100,#cfg.STEPS_PER_EPOCH,
+        steps_per_epoch=cfg.STEPS_PER_EPOCH,
         validation_data=gen_val,
         validation_steps=val_steps,
         callbacks=callbacks,
-        verbose=1,
+        verbose=2,
     )
 
     # # Save final model
