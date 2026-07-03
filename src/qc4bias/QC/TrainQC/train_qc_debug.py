@@ -454,7 +454,7 @@ def main():
     history = model.fit(
         gen_train,
         epochs=cfg.N_EPOCHS,
-        steps_per_epoch=cfg.STEPS_PER_EPOCH,
+        steps_per_epoch=100,#cfg.STEPS_PER_EPOCH,
         validation_data=gen_val,
         validation_steps=val_steps,
         callbacks=callbacks,
