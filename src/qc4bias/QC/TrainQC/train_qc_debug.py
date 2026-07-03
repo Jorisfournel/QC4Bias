@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 import config_train as cfg
 
-os.environ['CUDA_VISIBLE_DEVICES'] = "1"#cfg.GPU_ID
+os.environ['CUDA_VISIBLE_DEVICES'] = cfg.GPU_ID
 
 import tensorflow as tf
 from qc_model import build_qc_model, compile_model
