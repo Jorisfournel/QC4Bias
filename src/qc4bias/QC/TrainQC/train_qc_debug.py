@@ -21,6 +21,7 @@ import argparse
 import numpy as np
 import pandas as pd
 import matplotlib
+import cv2
 import importlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -380,6 +381,7 @@ def main():
     # Dataframes
     print("Loading and splitting data...")
     df_train, df_test = load_and_split_sources(cfg)
+    df_test = df_test.iloc[:12000]
     df_test = add_sums(df_test, cfg.N_CLASSES)
 
     # Generators
@@ -474,7 +476,7 @@ def main():
     print(f"\nEvaluating on test set ({len(df_test):,} rows)...")
     best_model = tf.keras.models.load_model(best_path)
     
-    df_test = df_test.iloc[:12000]
+    
     if not val_steps:
         val_steps = max(350, len(df_test) // cfg.BATCH_SIZE)
 
