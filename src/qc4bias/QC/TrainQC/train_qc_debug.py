@@ -306,9 +306,9 @@ def evaluate_qc_model(cfg, preds_test, df_test, n_classes):
         print(f"MAE 2D: {MAE_2D:.4f}")
         print(f"MAE 3D: {MAE_3D:.4f}")
 
-        for df in [df_test, df_preds, df_pred_3D]:
-            df.to_csv(os.path.join(cfg.RESULTS_DIR, f'df_{d.name}_{cfg.MODEL_NAME}.csv'), index=False)
-            print(f"Saved: {os.path.join(cfg.RESULTS_DIR, f'df_{d.name}_{cfg.MODEL_NAME}.csv')}")
+        for df, name in zip([df_test, df_preds, df_pred_3D], ['test', 'preds', 'pred_3D']):
+            df.to_csv(os.path.join(cfg.RESULTS_DIR, f'df_{name}_{cfg.MODEL_NAME}.csv'), index=False)
+            print(f"Saved: {os.path.join(cfg.RESULTS_DIR, f'df_{name}_{cfg.MODEL_NAME}.csv')}")
 
     # Save scatter plot of gt vs pred for 3D DSC and 2D DSC with diagonal line and correlation coefficient
     plt.figure(figsize=(12, 5))
