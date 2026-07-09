@@ -491,6 +491,7 @@ def main():
         slice_position=cfg.POSITIONAL_ENCODING,
         idx_random=False,
     )
+    
     # 2. Faire la prédiction sur le générateur test
 
     preds_test = best_model.predict(gen_test, verbose=1)

@@ -9,6 +9,7 @@ import os
 import torch
 import torch.nn as nn
 import matplotlib.pyplot as plt
+import tqdm 
 
 from qc4bias.segmentation.models.pytorch_models import get_seg_model_pytorch
 from qc4bias.segmentation.loss.pytorch_losses import WeightedBCEDiceLoss, DiceLossMetric
@@ -79,8 +80,8 @@ def train_seg_model_pytorch(
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
 
     # AMP scaler (active only on CUDA — halves VRAM usage for large models like MedSAM)
-    use_amp = device.type == "cuda"
-    scaler = torch.cuda.amp.GradScaler(enabled=use_amp)
+    # use_amp = device.type == "cuda"
+    # scaler = torch.cuda.amp.GradScaler(enabled=use_amp)
 
     # ── Checkpointing paths ──
     save_best_path = os.path.join(folder_current_step, "Weights", "CNN_best_val.pth")
@@ -91,27 +92,34 @@ def train_seg_model_pytorch(
     best_val_metric = float("inf")
 
     for epoch in range(num_epochs):
+
+        
         # ── Train ──
         model.train()
         running_loss = 0.0
         running_metric = 0.0
         n_batches = 0
 
-        for images, labels in train_loader:
+        for images, labels in tqdm.tqdm(train_loader):
             images, labels = images.to(device), labels.to(device)
 
-            with torch.cuda.amp.autocast(enabled=use_amp):
-                logits = model(images)
-                probs = torch.softmax(logits, dim=1)
-                loss = criterion(probs, labels)
+            # with torch.cuda.amp.autocast(enabled=use_amp):
+            logits = model(images)
+            probs = torch.softmax(logits, dim=1)
+            loss = criterion(probs, labels)
 
             optimizer.zero_grad()
-            scaler.scale(loss).backward()
-            scaler.step(optimizer)
-            scaler.update()
+            # scaler.scale(loss).backward()
+            # scaler.step(optimizer)
+            # scaler.update()
+
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
 
             running_loss += loss.item()
             running_metric += metric_fn(probs.float(), labels).item()
+            
             n_batches += 1
 
         epoch_loss = running_loss / max(n_batches, 1)
@@ -126,15 +134,17 @@ def train_seg_model_pytorch(
         with torch.no_grad():
             for images, labels in val_loader:
                 images, labels = images.to(device), labels.to(device)
-                with torch.cuda.amp.autocast(enabled=use_amp):
-                    logits = model(images)
-                    probs = torch.softmax(logits, dim=1)
+                #with torch.cuda.amp.autocast(enabled=use_amp):
+                logits = model(images)
+                probs = torch.softmax(logits, dim=1)
                 val_loss += criterion(probs.float(), labels).item()
                 val_metric += metric_fn(probs.float(), labels).item()
                 val_batches += 1
 
         val_loss /= max(val_batches, 1)
         val_metric /= max(val_batches, 1)
+
+        print(f'Val metric at epoch {epoch} is {val_metric}')
 
         history["loss"].append(epoch_loss)
         history["val_loss"].append(val_loss)
@@ -151,7 +161,8 @@ def train_seg_model_pytorch(
 
     # Save final weights and reload best
     torch.save(model.state_dict(), save_final_path)
-    model.load_state_dict(torch.load(save_best_path, weights_only=True))
+    if os.path.exists(save_best_path):
+        model.load_state_dict(torch.load(save_best_path, weights_only=True))
 
     # ── Training curve ──
     save_training_curve(history, os.path.join(folder_current_step, "Plots", "training_curve.png"))

@@ -122,5 +122,24 @@ Point actuel: - [X] Base de total segmentator pré-traitée
               - [X] Base de contrôle qualité générée pour trois architectures (erreur ici sur segformer)
               - [X] Modèle de QC entraîné sur TS. 
 
-But du jour: - [ ] Recalculer les métriques pour segformer et remplacer df_global_pos.csv
-             - [X] Mettre à jour le fichier train_qc.py avec toutes les mises à jour test. [ ] Tester la fonction evaluate. [ ] Tester le pipeline train avec époque 1.
+But du jour: - [X] Recalculer les métriques pour segformer et remplacer df_global_pos.csv
+             - [X] Mettre à jour le fichier train_qc.py avec toutes les mises à jour test. [X] Tester la fonction evaluate. [X] Tester le pipeline train avec époque 1.
+             -[X] Relancé l'entrainement. 
+
+# 6 Juillet au 9 Juillet 2026
+
+[X] Vérifier le résultat de l'entraînement:
+    - training réussi: MAE 2D 4.5% 3D 3.5%.
+[ ] Si ok, lancer une expérience QC4Bias sur les données TS en local. 
+    - [X] téléchargement des poids keras.
+    - [X] Notebook d'expérience avec modifs du code jusqu'à l'inférence exclu.
+    - [X] Inférence
+    - [X] Calcul métriques
+    - [X] QC
+    - [X] Visualisation: ajouter radars plots comme dans papier + Boxplots
+    - [X] Pseudo et chargement
+
+    - [ ] Lancer expérience.
+    - [ ] Ajouter au papier
+    - [ ] Préparer reproduction dans package. 
+

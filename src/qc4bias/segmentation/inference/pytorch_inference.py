@@ -19,7 +19,8 @@ from qc4bias.ds_creation.analysis import get_paths_from_dataset_DF
 from qc4bias.segmentation.inference.image_processing import getLargestConnectedComponent_2D
 
 
-def inference_on_dataset_pytorch(seg_model, df_experiment, folder_save, device=None, target_size=None):
+
+def inference_on_dataset_pytorch(seg_model, df_experiment, cfg, folder_save, device=None, target_size=None):
     """
     Run inference on a dataset and save predictions as PNGs.
 
@@ -45,21 +46,24 @@ def inference_on_dataset_pytorch(seg_model, df_experiment, folder_save, device=N
     seg_model.eval()
     seg_model.to(device)
 
-    x_all_filenames, _, _ = get_paths_from_dataset_DF(df_experiment)
-
+    df_paths = get_paths_from_dataset_DF(df_experiment, cfg)
+    x_all_filenames = df_paths['image_path'].values
+    
     with torch.no_grad():
-        for x_all in x_all_filenames:
-            row = df_experiment[df_experiment["Patient_Name"] == x_all.split("/")[-3]]
-            name = row["Patient_Name"].values[0]
+        for n, row in df_paths.iterrows():
+
+            x_all = row['image_path']
+            #row = df_experiment[df_experiment[cfg['id_col']] == x_all.split("/")[-3]]
+            name = row[cfg['id_col']]
             future_patient_folder = os.path.join(
-                folder_save, row["DS_Origin"].values[0], name
+                folder_save, name
             )
 
             if not os.path.exists(future_patient_folder):
                 os.makedirs(os.path.join(future_patient_folder, "segmentations"))
 
             # Load and preprocess
-            img = cv2.imread(x_all).astype(np.float32) / 255.0
+            img = load_img(x_all, scale=cfg['segmentation_parameters']['scale'])
             orig_h, orig_w = img.shape[:2]
             if target_size is not None:
                 img = cv2.resize(img, (target_size, target_size), interpolation=cv2.INTER_LINEAR)
@@ -75,9 +79,20 @@ def inference_on_dataset_pytorch(seg_model, df_experiment, folder_save, device=N
                 res = cv2.resize(res, (orig_w, orig_h), interpolation=cv2.INTER_NEAREST)
 
             # Post-process (identical to TF version)
-            res = getLargestConnectedComponent_2D(res)
+            #res = getLargestConnectedComponent_2D(res)
 
             suffix = x_all.split("/")[-1]
             cv2.imwrite(
                 os.path.join(future_patient_folder, "segmentations", suffix), res
             )
+
+def load_img(path, scale=255):
+
+    if scale==255:
+        img = cv2.imread(path).astype(np.float32) / 255.0
+
+    else:
+        img = cv2.imread(path, -1).astype(np.float32) / scale
+        img = np.stack([img] * 3, axis=-1)
+
+    return img 

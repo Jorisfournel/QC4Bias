@@ -41,23 +41,34 @@ def Combine_DA_PL(df_A, df_pl, dataset_visualization_parameters):
     return df_step
 
 
-def get_paths_from_dataset_DF(df, pseudo=False):
+def get_paths_from_dataset_DF(df, cfg, pseudo=False):
     # Beware to give patients with existing GT if to use for segmentation training generator
     # I
+
+    folder_img=cfg['folder_img']
+    folder_seg=cfg['folder_seg']
 
     x_alls = []
     x_adas = []
     ys = []
     
+    df_paths = pd.DataFrame()
+
     if not pseudo:
 
         for _, row in df.iterrows():
 
             root = row['Path_Patient_DS']
+            name = root.split('/')[-1]
+
         #has_gt = True if row['Has_Mask'] == 'GT'
-            x_alls += natsorted(glob(os.path.join(root, 'images_3ch', '*')))
-            x_adas += natsorted(glob(os.path.join(root, 'images_ada', '*')))
-            ys += natsorted(glob(os.path.join(root, 'segmentations', '*')))
+            x_alls = natsorted(glob(os.path.join(root, folder_img, '*')))
+            #x_adas += natsorted(glob(os.path.join(root, 'images_ada', '*')))
+            ys = natsorted(glob(os.path.join(root, folder_seg, '*')))
+
+            df_sujet = pd.DataFrame(data=zip([name for i in range(len(x_alls))], x_alls, ys), columns=[cfg['id_col'], 'image_path', 'gt_path'])
+
+            df_paths = pd.concat([df_paths, df_sujet], axis=0)
     
     else:
         
@@ -71,12 +82,12 @@ def get_paths_from_dataset_DF(df, pseudo=False):
             path_suffix = path_mask_pseudo.split('/')[-1]
 
         #has_gt = True if row['Has_Mask'] == 'GT'
-            x_alls.append(os.path.join(root_im, 'images_3ch', path_suffix))
-            x_adas.append(os.path.join(root_im, 'images_ada', path_suffix))
-            ys.append(os.path.join(root_pred, 'segmentations', path_mask_pseudo))
+            x_alls.append(os.path.join(root_im, folder_img, path_suffix))
+            #x_adas.append(os.path.join(root_im, 'images_ada', path_suffix))
+            ys.append(os.path.join(root_pred, folder_seg, path_mask_pseudo))
 
-    return x_alls, x_adas, ys
-
+        
+    return df_paths # x_alls, ys
 
 
 

@@ -24,38 +24,45 @@ from medpy.metric.binary import hd, dc, ravd
     
 
 
-def get_GT_metrics(folder_current_step, df_experiment, classes_names):
+def get_GT_metrics(folder_current_step, df_experiment, cfg):
     
     prediction_folder = os.path.join(folder_current_step, 'Predictions_DB_DC')
 
-    metrics_2D = metrics_from_pred_2D(prediction_folder, df_experiment, classes_names.copy())
-    metrics_3D = metrics_from_pred(prediction_folder, df_experiment, classes_names.copy())
-    
-    metrics_2D['Patient_Name'] = metrics_2D['names'].apply(lambda el: '_'.join(el.split('_')[:-1]))
-    metrics_3D['Patient_Name'] = metrics_3D['names']
+    metrics_2D = metrics_from_pred_2D(prediction_folder, df_experiment, cfg)
+    metrics_2D = add_sums(metrics_2D, cfg['segmentation_parameters']['n_classes'])
 
-    metrics_2D = pd.merge(df_experiment, metrics_2D, on='Patient_Name')
-    metrics_3D = pd.merge(df_experiment, metrics_3D, on='Patient_Name')
+    metrics_3D = metrics_from_pred(prediction_folder, df_experiment, cfg)
+    
+    #metrics_2D[cfg['id_col']] = metrics_2D['names'].apply(lambda el: '_'.join(el.split('_')[:-1]))
+    #metrics_3D[cfg['id_col']] = metrics_3D['names']
+
+    metrics_2D = pd.merge(df_experiment, metrics_2D, on=cfg['id_col'])
+    metrics_3D = pd.merge(df_experiment, metrics_3D, on=cfg['id_col'])
 
     metrics_2D.to_csv(os.path.join(folder_current_step, 'Quality/metrics_2D.csv'))
     metrics_3D.to_csv(os.path.join(folder_current_step, 'Quality/metrics_3D.csv'))
     
     return metrics_2D, metrics_3D
     
-def metrics_from_pred_2D(prediction_folder, df_experiment, classes_names):
+def metrics_from_pred_2D(prediction_folder, df_experiment, cfg):
     
+    classes_names = cfg['segmentation_parameters']['class_names']
+
     dices = {}
+    preds_paths = []
     vols = {}
     n_classes = len(classes_names)
     
     for _, row in df_experiment.iterrows():
 
-        name = row['Patient_Name']
+        name = row[cfg['id_col']]
         root_gt = row['Path_Patient_DS']
-        prediction_patient_folder = os.path.join(prediction_folder, row['DS_Origin'], name)
-        gts_name = natsorted(glob(os.path.join(root_gt, 'segmentations', '*')))
+        prediction_patient_folder = os.path.join(prediction_folder, name)
+        gts_name = natsorted(glob(os.path.join(root_gt, cfg['folder_seg'], '*')))
         preds_name = natsorted(glob(os.path.join(prediction_patient_folder, 'segmentations', '*')))
         
+        preds_paths = preds_paths + preds_name
+
         if len(preds_name) == 0:
             continue
         
@@ -64,7 +71,10 @@ def metrics_from_pred_2D(prediction_folder, df_experiment, classes_names):
             dice = {}
             vol = {}
             x = cv2.imread(gt, 0)
+            x = np.clip(x, 0, n_classes - 1)
+
             y = cv2.imread(pred, 0)
+
             suffix = gt.split('/')[-1]
             
             for c in range(0, n_classes):
@@ -80,22 +90,23 @@ def metrics_from_pred_2D(prediction_folder, df_experiment, classes_names):
             dices[suffix] = dice
             vols[suffix] = vol
             
-            if n_classes > 3:
+            # if n_classes > 3:
                 
-                if np.any(np.array([y > 1])):
-                    vol[5] = 2*(np.array([y > 1]).sum() - np.array([x > 1]).sum())/\
-                               (np.array([y > 1]).sum() + np.array([x > 1]).sum()) 
-                else:
-                    vol[5] = 0
+            #     if np.any(np.array([y > 1])):
+            #         vol[5] = 2*(np.array([y > 1]).sum() - np.array([x > 1]).sum())/\
+            #                    (np.array([y > 1]).sum() + np.array([x > 1]).sum()) 
+            #     else:
+            #         vol[5] = 0
             
-                dice[5] = dc(np.array([x > 1]), np.array([y > 1]))
+            #     dice[5] = dc(np.array([x > 1]), np.array([y > 1]))
             
         
-
-    df = pd.DataFrame({'names': [name for name in dices.keys()]})
-
-    if n_classes > 3:
-        classes_names.append('Cav+')
+    
+    df = pd.DataFrame({'suffix': [name for name in dices.keys()]})
+    df['pred_path'] = [name for name in preds_paths]
+    df[cfg['id_col']] = df['suffix'].apply(lambda el: el.split('_')[0])
+    # if n_classes > 3:
+    #     classes_names.append('Cav+')
 
     
     for n in range(0, len(classes_names)):   
@@ -103,7 +114,7 @@ def metrics_from_pred_2D(prediction_folder, df_experiment, classes_names):
         df['dc_class'+ str(n)] = [d[n] for d in dices.values()]
         df['mvsf_class'+ str(n)] = [d[n] for d in vols.values()]
         
-    new_columns_names = ['names']
+    new_columns_names = ['suffix', 'pred_path', cfg['id_col']]
 
     for classe in classes_names:
         new_columns_names.append('DSC ' + classe)
@@ -113,8 +124,31 @@ def metrics_from_pred_2D(prediction_folder, df_experiment, classes_names):
 
     return df
     
+def add_sums(df: pd.DataFrame, n_classes: int) -> pd.DataFrame:
+    
+    sums = {}
+    
+    for classe in range(n_classes):
+        sums[classe] = []
 
-def metrics_from_pred(prediction_folder, df_experiment, classes_names):
+    for pred_path in df['pred_path']:
+            
+        if not os.path.exists(pred_path):
+            print(f"Warning: pred_path does not exist: {pred_path}")
+        
+        pred = cv2.imread(pred_path, cv2.IMREAD_GRAYSCALE)
+        
+        for classe in range(n_classes):
+        
+            pred_classe = (pred == classe).astype(np.uint8)
+            sums[classe].append(pred_classe.sum())
+
+    for classe in range(n_classes):
+        df[f'somme_pixels_class{classe}'] = sums[classe]
+    
+    return df
+
+def metrics_from_pred(prediction_folder, df_experiment, cfg):
     
     """
     
@@ -123,7 +157,7 @@ def metrics_from_pred(prediction_folder, df_experiment, classes_names):
     n_classes: number of classes (5 + Cav_total)
     
     """
-
+    classes_names = cfg['segmentation_parameters']['class_names']
     n_classes = len(classes_names)
     dices = {}
     vols = {}
@@ -131,10 +165,10 @@ def metrics_from_pred(prediction_folder, df_experiment, classes_names):
 
     for _, row in df_experiment.iterrows():
 
-        name = row['Patient_Name']
+        name = row[cfg['id_col']]
         root_gt = row['Path_Patient_DS']
-        prediction_patient_folder = os.path.join(prediction_folder, row['DS_Origin'], name)
-        gts_name = natsorted(glob(os.path.join(root_gt, 'segmentations', '*')))
+        prediction_patient_folder = os.path.join(prediction_folder, name)
+        gts_name = natsorted(glob(os.path.join(root_gt, cfg['folder_seg'], '*')))
         preds_name = natsorted(glob(os.path.join(prediction_patient_folder, 'segmentations', '*')))
     
         X = []
@@ -150,6 +184,7 @@ def metrics_from_pred(prediction_folder, df_experiment, classes_names):
         for pred, gt in zip(preds_name, gts_name):
         
             x = cv2.imread(gt, 0)
+            x = np.clip(x, 0, n_classes - 1)
             y = cv2.imread(pred, 0)
             X.append(x)
             Y.append(y)
@@ -168,24 +203,23 @@ def metrics_from_pred(prediction_folder, df_experiment, classes_names):
             dice[c] = dc(np.array([X == c]), np.array([Y == c]))
             
         # Cav +   
-        if n_classes > 3:
+        # if n_classes > 3:
            
-            if np.any(np.array([Y > 1])):
-                vol[5] = 2*(np.array([Y > 1]).sum() - np.array([X > 1]).sum())/\
-                               (np.array([Y > 1]).sum() + np.array([X > 1]).sum()) 
+        #     if np.any(np.array([Y > 1])):
+        #         vol[5] = 2*(np.array([Y > 1]).sum() - np.array([X > 1]).sum())/\
+        #                        (np.array([Y > 1]).sum() + np.array([X > 1]).sum()) 
                 
-            else:
-                vol[5] = 0
+        #     else:
+        #         vol[5] = 0
 
-            dice[5] = dc(np.array([X > 1]), np.array([Y > 1]))
+        #     dice[5] = dc(np.array([X > 1]), np.array([Y > 1]))
           
         dices[name] = dice
         vols[name] = vol
      
-    df = pd.DataFrame({'names': [name for name in dices.keys()]})
-
-    if n_classes > 3:
-        classes_names.append('Cav+')
+    df = pd.DataFrame({cfg['id_col']: [name for name in dices.keys()]})
+    # if n_classes > 3:
+    #     classes_names.append('Cav+')
     
     
     for n in range(0, len(classes_names)):    
@@ -193,7 +227,7 @@ def metrics_from_pred(prediction_folder, df_experiment, classes_names):
         df['dc_class'+ str(n)] = [d[n] for d in dices.values()]
         df['mvsf_class'+ str(n)] = [d[n] for d in vols.values()]
        
-    new_columns_names = ['names']
+    new_columns_names = [cfg['id_col']]
 
     for classe in classes_names:
         new_columns_names.append('DSC ' + classe)

@@ -36,6 +36,7 @@ setup(
         "kaleido",
         "nibabel>=3.1",
         "SimpleITK>=2.0",
+        "scikit-learn",
     ],
     extras_require={
         # TensorFlow + support GPU (CUDA via nvidia wheels)

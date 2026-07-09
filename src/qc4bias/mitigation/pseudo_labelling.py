@@ -8,31 +8,33 @@ import numpy as np
 
 
     
-def GeneratePseudoWithQC(step, qc_2D, qc_3D, criteria, df_current_pseudo, experiment_folder, n_max_filtering=0, level_filtering='2D', delete_parameters = {'do': False}):
+def GeneratePseudoWithQC(step, qc_2D, qc_3D, cfg, df_current_pseudo, experiment_folder, n_max_filtering=0, level_filtering='2D', delete_parameters = {'do': False}):
     
-    
-    qc_2D_criteria, qc_3D_criteria = ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D)
+    criteria = cfg['criteria']
+    id_col = cfg['id_col']
+
+    qc_2D_criteria, qc_3D_criteria = ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D, id_col)
      
      # Load currently existing pseudo-annotations (exclude from new selection)
      
     if not df_current_pseudo.empty:
-       exclude_pseudo = list(df_current_pseudo['Path']) 
+       exclude_pseudo = list(df_current_pseudo['pred_path']) 
 
        # Exclude them from further analysis
        qc_2D_criteria = qc_2D_criteria[~qc_2D_criteria.Path.isin(exclude_pseudo)]
      
-       qc_2D_criteria, qc_3D_criteria = IntersectQCLevels(qc_2D_criteria, qc_3D_criteria, cut_level='2D')
+       qc_2D_criteria, qc_3D_criteria = IntersectQCLevels(qc_2D_criteria, qc_3D_criteria, id_col, cut_level='2D')
      
      # Eventually restrict the maximum number of pseudo-annotation at this step       
     if n_max_filtering > 0:
      
         if level_filtering == '2D':
             if len(qc_2D_criteria) > n_max_filtering:
-               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, level=level_filtering, n_max=n_max_filtering)
+               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, id_col, level=level_filtering, n_max=n_max_filtering)
 
         if level_filtering == '3D':
             if len(qc_3D_criteria) > n_max_filtering:
-               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, level=level_filtering, n_max=n_max_filtering)
+               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, id_col, level=level_filtering, n_max=n_max_filtering)
     
     qc_2D_criteria['Step'] = step
 
@@ -124,14 +126,14 @@ def LoadQCOutput(folder_step, csv_prefix, csv_suffix):
     
             
 
-def IntersectQCLevels(qc_2D, qc_3D, cut_level='3D'):
+def IntersectQCLevels(qc_2D, qc_3D, id_col, cut_level='3D'):
     
     if cut_level == '3D':
         
-        qc_2D = qc_2D[qc_2D['Patient_Name'].isin(list(qc_3D.Patient_Name))]
+        qc_2D = qc_2D[qc_2D[id_col].isin(list(qc_3D[id_col]))]
         
     else:
-        qc_3D = qc_3D[qc_3D['Patient_Name'].isin(list(qc_2D.Patient_Name))]
+        qc_3D = qc_3D[qc_3D[id_col].isin(list(qc_2D[id_col]))]
         
     return qc_2D, qc_3D
 
@@ -150,30 +152,25 @@ def ApplyCriterion(df, criterion):
     
 
     
-def ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D, metric_column='DSC class1'):
+def ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D, id_col, metric_column='DSC class1'):
 
     df_3D, df_2D = qc_3D.copy(), qc_2D.copy()
     
-    if criteria['gap HCM'] > 0:
-        df_2D.loc[df_2D['Pathological_Group'].isin(['HCM', 'Pheno', 'Other']), metric_column] -= criteria['gap HCM']
-        df_3D.loc[df_3D['Pathological_Group'].isin(['HCM', 'Pheno', 'Other']), metric_column] -= criteria['gap HCM']
+    # if criteria['gap HCM'] > 0:
+    #     df_2D.loc[df_2D['Pathological_Group'].isin(['HCM', 'Pheno', 'Other']), metric_column] -= criteria['gap HCM']
+    #     df_3D.loc[df_3D['Pathological_Group'].isin(['HCM', 'Pheno', 'Other']), metric_column] -= criteria['gap HCM']
 
-    if criteria['gap ES'] > 0:
-        df_2D.loc[df_2D['ED_or_ES'].isin(['ES']), metric_column] += criteria['gap ES']
-        df_3D.loc[df_3D['ED_or_ES'].isin(['ES']), metric_column] += criteria['gap ES']
-    
-    exclude_groups = criteria['Groups']
-    exclude_DS = criteria['DS_Origin']
-    
-    if len(exclude_groups) == 0:
-        pass
-    else:
-        df_3D, df_2D = df_3D[~df_3D['Pathological_Group'].isin(exclude_groups)], df_2D[~df_2D['Pathological_Group'].isin(exclude_groups)]
-    
-    if len(exclude_DS) == 0:
-        pass
-    else:
-        df_3D, df_2D = df_3D[~df_3D['DS_Origin'].isin(exclude_DS)], df_2D[~df_2D['DS_Origin'].isin(exclude_DS)]
+    # if criteria['gap ES'] > 0:
+    #     df_2D.loc[df_2D['ED_or_ES'].isin(['ES']), metric_column] += criteria['gap ES']
+    #     df_3D.loc[df_3D['ED_or_ES'].isin(['ES']), metric_column] += criteria['gap ES']
+    if 'Groups' in criteria.keys():
+
+        exclude_groups = criteria['Groups']
+        
+        for axis, group in exclude_groups:
+            
+            df_3D, df_2D = df_3D[~df_3D[axis].isin(exclude_groups)], df_2D[~df_2D[axis].isin(exclude_groups)]
+        
 
     qc_2D, qc_3D = df_2D.copy(), df_3D.copy()
         
@@ -192,7 +189,7 @@ def ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D, metric_column='DSC class1'):
             df = qc_2D.copy()
             
             if len(criteria['3D_in'].keys()) != 0:
-                df = df[~df['Path'].isin(list(df_2D.Path))]
+                df = df[~df['pred_path'].isin(list(df_2D.pred_path))]
            
         if level == '2D_out':
             df = df_2D
@@ -201,7 +198,7 @@ def ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D, metric_column='DSC class1'):
         
         if '3D' in level:
             df_3D = df
-            df_2D, df_3D = IntersectQCLevels(df_2D, df_3D, cut_level='3D')
+            df_2D, df_3D = IntersectQCLevels(df_2D, df_3D, id_col, cut_level='3D')
             
         if level == '2D_out':
             df_2D = df
@@ -216,7 +213,7 @@ def ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D, metric_column='DSC class1'):
         
     return df_2D, df_3D 
 
-def DynamicQCFiltering(qc_2D, qc_3D, level='2D', variable='DSC class1', n_max=100):
+def DynamicQCFiltering(qc_2D, qc_3D, id_col, level='2D', variable='DSC class1', n_max=100, n_min=2):
     
     if level == '2D':
         df = qc_2D.copy()
@@ -228,15 +225,20 @@ def DynamicQCFiltering(qc_2D, qc_3D, level='2D', variable='DSC class1', n_max=10
     while len(df) > n_max:
           threshold += 0.0002
           df = df[df[variable] > threshold]
+
+    while len(df) < n_min:
+          threshold -= 0.0002
+          df = df[df[variable] > threshold]
+
     print("Final ", variable, "thresholding value: ", threshold)
     
     if level == '2D':
         qc_2D = df
-        qc_2D, qc_3D = IntersectQCLevels(qc_2D, qc_3D, cut_level='2D')
+        qc_2D, qc_3D = IntersectQCLevels(qc_2D, qc_3D, id_col, cut_level='2D')
         
     else:
         qc_3D = df
-        qc_2D, qc_3D = IntersectQCLevels(qc_2D, qc_3D, cut_level='3D')
+        qc_2D, qc_3D = IntersectQCLevels(qc_2D, qc_3D, id_col, cut_level='3D')
     
     return qc_2D, qc_3D
     

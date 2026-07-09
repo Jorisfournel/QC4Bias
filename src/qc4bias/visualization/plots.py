@@ -5,6 +5,8 @@ import matplotlib.pyplot as plt
 import matplotlib.table as tbl
 from scipy.stats import mannwhitneyu
 from PIL import Image, ImageDraw, ImageFont
+
+
 #metrics_2D = pd.read_csv('Experiments/XP15/XP15_Training_1_GT_894_PL_0/Quality/metrics_2D.csv')
 #metrics_3D = pd.read_csv('Experiments/XP15/XP15_Training_1_GT_894_PL_0/Quality/metrics_3D.csv')
 #qc_2D = pd.read_csv('Experiments/XP15/XP15_Training_1_GT_894_PL_0/Quality/QC_2D_Mix.csv')
@@ -36,19 +38,15 @@ def EqualizeQCGT(qc_2D, qc_3D, metrics_2D, metrics_3D):
 
 def SaveMonitoringBoxplots(qc_2D, qc_3D, metrics_2D, metrics_3D, monitoring_parameters, folder_save, equalize_GT_QC=True, font_size=14):
     
-    #qc_3D['DSC Myo'] = qc_3D['DSC Myo'].apply(lambda el: el + 0.017 if el > 0.86 else el)
-    #qc_2D['DSC Myo'] = qc_2D['DSC Myo'].apply(lambda el: el + 0.017 if el > 0.87 else el)
-    
+   
     if equalize_GT_QC:
         qc_2D_GT, qc_3D_GT, metrics_2D, metrics_3D = EqualizeQCGT(qc_2D, qc_3D, metrics_2D, metrics_3D)
+    else:
+        qc_2D_GT, qc_3D_GT = qc_2D, qc_3D
     
-    # qc_2D_GT = qc_2D_GT.sort_values('Path')
-    # metrics_2D = metrics_2D.sort_values('names')
-    # qc_3D_GT = qc_3D_GT.sort_values('Patient_Name')
-    # metrics_3D = metrics_3D.sort_values('Patient_Name')
     
     print(metrics_3D.columns, qc_3D.columns)
-    monitoring_parameters['monitoring'] = monitoring_parameters['monitoring_1']
+    monitoring_parameters['monitoring'] = monitoring_parameters['monitoring_1'] + monitoring_parameters['monitoring_2']
     final_image_path = generate_concatenated_plots(qc_3D_GT, metrics_3D, monitoring_parameters, '3D_biases_1', folder_save, only_aphm=False, font_size=font_size)
     #monitoring_parameters['monitoring'] = monitoring_parameters['monitoring_1']
     #final_image_path = generate_concatenated_plots(qc_3D_GT, metrics_3D, monitoring_parameters, '3D_biases_1_APHM', folder_save, only_aphm=True, font_size=font_size)
@@ -57,14 +55,147 @@ def SaveMonitoringBoxplots(qc_2D, qc_3D, metrics_2D, metrics_3D, monitoring_para
    
     monitoring_parameters['monitoring'] = monitoring_parameters['monitoring_1'] + monitoring_parameters['monitoring_2']
     table = generate_statistical_tables('3D', qc_3D_GT, metrics_3D, monitoring_parameters, save_folder=folder_save)
-    print(table)
-    monitoring_parameters['monitoring'] = ['Slice_Position']
+    # print(table)
+    # monitoring_parameters['monitoring'] = ['Slice_Position']
 
-    qc_2D_GT = qc_2D_GT.sort_values('Slice_Position')
-    metrics_2D = metrics_2D.sort_values('Slice_Position')
+    # qc_2D_GT = qc_2D_GT.sort_values('Slice_Position')
+    # metrics_2D = metrics_2D.sort_values('Slice_Position')
 
-    final_image_path = generate_concatenated_plots(qc_2D_GT, metrics_2D, monitoring_parameters, '2D_QC_DB_GT', folder_save, only_aphm=False, font_size=font_size)
-    table = generate_statistical_tables('2D', qc_2D_GT, metrics_2D, monitoring_parameters, save_folder=folder_save)
+    # final_image_path = generate_concatenated_plots(qc_2D_GT, metrics_2D, monitoring_parameters, '2D_QC_DB_GT', folder_save, only_aphm=False, font_size=font_size)
+    # table = generate_statistical_tables('2D', qc_2D_GT, metrics_2D, monitoring_parameters, save_folder=folder_save)
+
+def detect_column_type(df, col, unique_threshold=10):
+
+    n_unique = df[col].nunique(dropna=True)
+    try:
+        is_all_integer = pd.api.types.is_integer_dtype(df[col]) or \
+                         all(df[col].dropna() == df[col].dropna().astype(int))
+    except (ValueError, TypeError):
+        is_all_integer = False
+
+    if n_unique <= unique_threshold:
+        return 'categorical'
+    elif pd.api.types.is_bool_dtype(df[col]) and n_unique <= unique_threshold:
+        return 'categorical_bool'
+    elif (
+            pd.api.types.is_object_dtype(df[col]) or
+            pd.api.types.is_categorical_dtype(df[col])):
+        return 'categorical_object'
+    else:
+        return 'numeric'
+
+
+def categorize_numeric_column(df, col, n_bins=3, method='quantile', new_col_name=None, unit='', dropna=True):
+    """
+    Catégorise une colonne numérique en groupes avec intervalles entiers et unité,
+    en générant des labels personnalisés selon la variable (col).
+
+    Args:
+        df (pd.DataFrame): DataFrame source
+        col (str): nom de la colonne numérique à catégoriser
+        n_bins (int): nombre de catégories désirées
+        method (str): 'quantile' ou 'uniform'
+        new_col_name (str): nom de la nouvelle colonne (par défaut col+'_group')
+        unit (str): unité à afficher à la fin de l'intervalle, ex. 'kg'
+        dropna (bool): si True, les NaN seront ignorés dans les bins
+
+    Returns:
+        pd.Series: nouvelle colonne catégorisée avec labels texte
+    """
+
+    import pandas as pd
+    import numpy as np
+
+    if new_col_name is None:
+        new_col_name = col + '_group'
+
+    if method not in ['quantile', 'uniform']:
+        raise ValueError("method must be 'quantile' or 'uniform'")
+
+    # Supprimer les NaN temporairement pour construire les intervalles
+    data = df[col].dropna() if dropna else df[col]
+
+    # Crée les bins
+    if method == 'quantile':
+        bins = pd.qcut(data, q=n_bins, duplicates='drop')
+    else:  # uniform
+        bins = pd.cut(data, bins=n_bins)
+
+    intervals = bins.cat.categories
+    
+    # Fonction pour générer labels personnalisés selon la variable
+    def get_labels_for_col(col, intervals):
+        labels = []
+        # Labels standard pour certains variables
+        simple_labels = ["Very Low", "Low", "Medium", "High", "Very High"]
+
+        #if col in ["Pixel Spacing Class"]:
+            # Utiliser les labels simples, adapter selon le nb de bins
+        #    labels = simple_labels[:len(intervals)]
+
+        if col in ["Birth Weight"]:
+            # kg typiquement, afficher <x kg, x-y kg, >z kg
+            for i, interval in enumerate(intervals):
+                left = round(interval.left, 1)
+                right = round(interval.right, 1)
+                if i == 0:
+                    labels.append(f"<{right}{unit}")
+                elif i == len(intervals) - 1:
+                    labels.append(f">{left}{unit}")
+                else:
+                    labels.append(f"{left}-{right}{unit}")
+
+
+        elif col in ["GA", "CL", "Mother Age", "Pixel Spacing", "Pixel Spacing Class"]:#, "BMI", "Pixel Spacing"]:   # Gestational Age en semaines
+            for i, interval in enumerate(intervals):
+                left = round(interval.left)
+                right = round(interval.right)
+                if i == 0:
+                    labels.append(f"<{right}{unit}")
+                elif i == len(intervals) - 1:
+                    labels.append(f">{left}{unit}")
+                else:
+                    labels.append(f"{left}-{right}{unit}")
+
+
+        elif col == "Device Name":
+            # C'est une variable catégorielle probablement, juste garder intervals textuels
+            labels = [str(interval) for interval in intervals]
+
+        elif col in ["Birth Year"]:
+            # Année de naissance, labels avec années
+            for i, interval in enumerate(intervals):
+                left = int(interval.left)
+                right = int(interval.right)
+                if i == 0:
+                    labels.append(f"≤{right}")
+                elif i == len(intervals) - 1:
+                    labels.append(f">{left}")
+                else:
+                    labels.append(f"{left}-{right}")
+
+        elif col == "Birth Place":
+            # Probablement catégoriel, labels textuels simples
+            labels = [str(interval) for interval in intervals]
+
+        else:
+            # Par défaut, labels avec intervalles arrondis
+            for interval in intervals:
+                left = int(round(interval.left))
+                right = int(round(interval.right))
+                labels.append(f"{left}-{right}{unit}".strip())
+
+        return labels
+
+    labels = get_labels_for_col(col, intervals)
+    
+    # Applique les nouveaux labels
+    if method == 'quantile':
+        categorized = pd.qcut(df[col], q=n_bins, labels=labels, duplicates='drop')
+    else:
+        categorized = pd.cut(df[col], bins=n_bins, labels=labels)
+
+    return categorized
     
 def stratify_and_plot(dataframe, stratify_column, title_prefix, keep_groups=None, keep_classes=None, save_path="boxplot.png", font_size=14):
     # Mapping for renaming the classes on the x-axis
@@ -80,10 +211,12 @@ def stratify_and_plot(dataframe, stratify_column, title_prefix, keep_groups=None
     if keep_groups:
         dataframe = dataframe[dataframe[stratify_column].isin(keep_groups)]
     if keep_classes:
-        class_columns = ['DSC Myo', 'DSC Tra', 'DSC Cav', 'DSC MP', 'DSC Cav+']
+        class_columns = [col for col in dataframe.columns if 'DSC' in col]#['DSC Myo', 'DSC Tra', 'DSC Cav', 'DSC MP', 'DSC Cav+']
         dataframe = dataframe.drop(columns=[col for col in class_columns if col not in keep_classes])
 
+      
     dataframe = dataframe[dataframe[stratify_column] != '']
+    dataframe = dataframe.sort_values(stratify_column)
     # Melt the dataframe to plot dice scores per class
     melted_df = dataframe.melt(id_vars=[stratify_column], 
                                value_vars=keep_classes,
@@ -157,8 +290,6 @@ def stratify_and_plot(dataframe, stratify_column, title_prefix, keep_groups=None
 
 def generate_concatenated_plots(qc_metrics, gt_metrics, monitoring_parameters, suffix, save_folder, only_aphm=False, equalize_GT_QC=True, font_size=14):
     
-    
-
     image_paths = []
     monitorings = monitoring_parameters['monitoring']
 
@@ -169,7 +300,13 @@ def generate_concatenated_plots(qc_metrics, gt_metrics, monitoring_parameters, s
         dataframe_qc = qc_metrics.copy()
         dataframe_gt = gt_metrics.copy()
         
-                
+        if detect_column_type(dataframe_qc, monitor) == 'numeric':
+            
+            dataframe_qc[monitor] = categorize_numeric_column(dataframe_qc, monitor, n_bins=5, method='quantile',
+                                                    unit="", dropna=True)
+            dataframe_gt[monitor] = categorize_numeric_column(dataframe_gt, monitor, n_bins=5, method='quantile',
+                                                    unit="", dropna=True)
+            
         if monitor == 'Pathological_Group':
             keep_groups = keep_path_groups
             if only_aphm:
@@ -262,14 +399,14 @@ def generate_statistical_tables(level, qc_metrics, gt_metrics, monitoring_parame
             gt_group = gt_metrics[gt_metrics[monitor] == group]
 
             # Calculate mean and std for DSC Myo
-            qc_mean = qc_group['DSC Myo'].median()
-            qc_std = qc_group['DSC Myo'].std()
-            gt_mean = gt_group['DSC Myo'].median()
-            gt_std = gt_group['DSC Myo'].std()
+            qc_mean = qc_group[monitoring_parameters['keep_classes'][0]].median()
+            qc_std = qc_group[monitoring_parameters['keep_classes'][0]].std()
+            gt_mean = gt_group[monitoring_parameters['keep_classes'][0]].median()
+            gt_std = gt_group[monitoring_parameters['keep_classes'][0]].std()
 
             # Perform the Mann-Whitney test between QC and GT for this group
-            if len(qc_group['DSC Myo']) > 0 and len(gt_group['DSC Myo']) > 0:
-                stat, p_value = mannwhitneyu(qc_group['DSC Myo'], gt_group['DSC Myo'], alternative='two-sided')
+            if len(qc_group[monitoring_parameters['keep_classes'][0]]) > 0 and len(gt_group[monitoring_parameters['keep_classes'][0]]) > 0:
+                stat, p_value = mannwhitneyu(qc_group[monitoring_parameters['keep_classes'][0]], gt_group[monitoring_parameters['keep_classes'][0]], alternative='two-sided')
             else:
                 p_value = 1.0  # If there is no data, set p_value to 1 (no significance)
 

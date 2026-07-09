@@ -83,7 +83,7 @@ def _build_3d_row(name, dsc_3d, mvsf_3d, n_classes, class_names=None):
 
 # -- Slice position ----------------------------------------------------------
 
-def AddSlicePosition(metrics, column='names'):
+def AddSlicePosition(metrics, column='names', n_categories=9):
     """Compute slice position categories (1-9) from slice index."""
     metrics['ID_Slice'] = metrics[column].apply(
         lambda el: int(el.split('_')[-1].split('.')[0]))
@@ -91,7 +91,7 @@ def AddSlicePosition(metrics, column='names'):
     def assign_category(row):
         total_slices = row['Number_Slices']
         current_index = row['ID_Slice']
-        return int(((current_index - 1) / (total_slices - 1)) * 8) + 1
+        return int(((current_index - 1) / (total_slices - 1)) * (n_categories-1)) + 1
 
     metrics['Slice_Position'] = metrics.apply(assign_category, axis=1)
     return metrics
@@ -110,6 +110,45 @@ def AddSlicePositionTS(metrics):
     metrics['Slice_Position'] = metrics.apply(assign_category, axis=1)
 
     return metrics
+
+def AddSlicePositionv2(metrics, cfg, n_categories=9, column='names'):
+    """Compute slice position categories (1-N) from slice index."""
+    
+    def assign_category(row):
+        root_gt = row['Path_Patient_DS']
+        total_slices = len(glob(os.path.join(root_gt, cfg['folder_seg'], '*')))
+        #total_slices = len(glob(os.path.join(os.path.dirname(row.image_path), '*')))
+        current_index = int(row[column].split('_')[-1].split('.')[0])
+        
+        return int(((current_index - 1) / (total_slices - 1)) * (n_categories-1)) + 1
+
+    metrics['Slice_Position'] = metrics.apply(assign_category, axis=1)
+
+    return metrics
+
+def add_sums(df: pd.DataFrame, n_classes: int) -> pd.DataFrame:
+    
+    sums = {}
+    
+    for classe in range(n_classes):
+        sums[classe] = []
+
+    for pred_path in df['pred_path']:
+            
+        if not os.path.exists(pred_path):
+            print(f"Warning: pred_path does not exist: {pred_path}")
+        
+        pred = cv2.imread(pred_path, cv2.IMREAD_GRAYSCALE)
+        
+        for classe in range(n_classes):
+        
+            pred_classe = (pred == classe).astype(np.uint8)
+            sums[classe].append(pred_classe.sum())
+
+    for classe in range(n_classes):
+        df[f'somme_pixels_class{classe}'] = sums[classe]
+    
+    return df
 
 # -- Model loading -----------------------------------------------------------
 
@@ -1021,3 +1060,76 @@ def ControlQualityv2(df_experiment, path_folder_results, suffix_save, model_qc, 
 
     print("Quality Control done (batched inference)")
     return df_2DDSC, df_3DDSC
+
+
+from qc4bias.QC.TrainQC.qc_generator_2D import QCGeneratorXP
+
+def qc_inference(metrics_2D, metrics_3D, cfg, segmentation_parameters):
+
+    # 1. Définir générateur 
+    metrics_2D['image_path'] = metrics_2D['Path_Patient_DS'] + '/' + cfg['folder_img'] + '/'+  metrics_2D["suffix"]
+
+    gen_test = QCGeneratorXP(
+            df=metrics_2D,
+            n_classes=segmentation_parameters['n_classes'],
+            img_size=segmentation_parameters['img_size'],
+            batch_size=segmentation_parameters['batch_size'],
+            augment=False,
+            p_zero_image=0.0,
+            steps_per_epoch= (len(metrics_2D) // segmentation_parameters['batch_size']) + 1,
+            slice_position=cfg['positional_encoding'],
+            idx_random=False,
+        )
+    if cfg['direct_qc_load']:
+        for qc_model in cfg['list_model_names']:
+            name_qc, path_model = qc_model
+
+            # QC: 2. Charger modèle directement
+            model_qc = tf.keras.models.load_model(path_model)
+
+            #     3. Effectuer l'inférence.
+            preds_test = model_qc.predict(gen_test, verbose=1) 
+
+            preds_test = preds_test[:len(metrics_2D), 0,0,:]
+             
+
+            qc_2D = metrics_2D.copy()
+            qc_3D = metrics_3D.copy()
+            
+            for n, classe in enumerate(cfg['segmentation_parameters']['class_names']):
+                qc_2D['DSC ' + classe] = preds_test[:,n]
+                qc_2D['MVSF ' + classe] = preds_test[:,cfg['segmentation_parameters']['n_classes'] + n]
+
+            g = qc_2D.groupby([cfg['id_col']])
+  
+            for n, classe in enumerate(cfg['segmentation_parameters']['class_names']):
+                # if classe == 0:
+                #     continue
+                
+                print(f"Calculating 3D DSC for class {classe}...")
+
+                for k, [key, df_sujet] in enumerate(g):
+
+                    idx = df_sujet.index
+                    preds_sujet = qc_2D.iloc[idx]
+                    
+                 
+                    pred_mvsf = preds_sujet['MVSF '+str(classe)].values
+                    pred_dc   = preds_sujet['DSC '+str(classe)].values
+
+                    mvsf = ((pred_mvsf * 2) - 1) * 2
+                    x = df_sujet[f'somme_pixels_class{str(n)}'].values
+                    y = x * ((2 - mvsf) / (2 + mvsf))
+                    X = x.sum()
+                    Y = y.sum()
+                    XuY = (pred_dc * (x + y)).sum()
+
+                    DSC_3D = XuY / (X + Y)
+                    MVSF_3D = 2*(X-Y) / (X + Y)
+
+                    qc_3D.loc[qc_3D[cfg['id_col']]== preds_sujet[cfg['id_col']].values[0], 'DSC ' + classe] = DSC_3D
+                    qc_3D.loc[qc_3D[cfg['id_col']]== preds_sujet[cfg['id_col']].values[0], 'MVSF ' + classe] = MVSF_3D
+
+                    qc_2D.loc[idx, 'MVSF ' + classe] = mvsf
+                    
+    return qc_2D, qc_3D

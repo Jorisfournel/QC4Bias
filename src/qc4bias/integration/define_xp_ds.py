@@ -3,16 +3,26 @@ import pandas as pd
 
 
 def extract_experience_subsets(df_final, C_exp, c_exp, n_exp, condition_DA, condition_DB, add_DC=0, proportion_DC=0.0):
+
     # Step 1: Extract df_final_DA with n_exp patients from the C_exp(c_exp) group
-    df_final_DA = df_final[(df_final[C_exp] == c_exp) & (df_final['Has_Mask'] == 'GT') & condition_DA(df_final)].sample(n=n_exp, random_state=42)
+    df_final_DA = df_final[(df_final[C_exp].isin(c_exp)) & (df_final['Has_Mask'] == 'GT')]
     
+    if condition_DA is not None and condition_DA != "None":
+        for axis, group in condition_DA:
+            df_final_DA = df_final_DA[df_final_DA[axis].isin(group)]
+    
+    df_final_DA = df_final_DA.sample(n=n_exp, random_state=42)
 
     # Step 2: If condition_DB is None, df_final_DB should include all rows not in df_final_DA
-    if condition_DB is None:
+    if condition_DB is None or condition_DB == "None":
+        
         df_final_DB = df_final.loc[~df_final.index.isin(df_final_DA.index)]
     else:
-        df_final_DB = df_final.loc[~df_final.index.isin(df_final_DA.index) & condition_DB(df_final)]
-    
+        df_final_DB = df_final.loc[~df_final.index.isin(df_final_DA.index)]
+
+        for axis, group in condition_DB:
+            df_final_DB = df_final_DB[df_final_DB[axis].isin(group)]
+            
     
     if df_final_DB.empty:
         # If df_final_DB is empty, return df_final_DA and empty df_final_DB

@@ -80,8 +80,6 @@ def CreateQC4BiasDataset(df_infos, root_ds_final, kind='ACDC'):
 
 
 
-
-
 def extract_experience_subsets(df_final, C_exp, c_exp, n_exp, condition_DA, condition_DB, add_DC=0, proportion_DC=0.0):
 
     # Step 1: Extract df_final_DA with n_exp patients from the C_exp(c_exp) group

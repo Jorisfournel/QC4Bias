@@ -260,6 +260,7 @@ if True:
 
 
 
+
 def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
                 img_size: int = 128, batch_size: int = 32, use_slice_position: bool = False):
     """

@@ -246,6 +246,7 @@ def recompute_metrics(
         idx = df_sujet.index
         rows_sujet = []
         preds, gts = [], []
+        
         for _, row in df_sujet.iterrows():
             pred = cv2.imread(row['pred_path'], cv2.IMREAD_GRAYSCALE)
             gt   = cv2.imread(row['gt_path'],   cv2.IMREAD_GRAYSCALE)

@@ -1,0 +1,110 @@
+# Path dataset
+
+ROOT_DATASET: '/disk01/Joris/Data/QC4Bias/TS/dataset/'
+NAME_DF: 'df_totalsegmentator.csv'
+id_col: "image_id"
+folder_img: 'PNG/images'
+folder_seg: 'PNG/segmentations'
+
+## Experiment settings
+name_experience : "XP_TS_01"
+save_dir: "/disk01/Joris/Experiments/QC4Bias/TS_XP/"
+bias_axis : "magnetic_field_strength"
+group_train_DA : [1.5, 0.55]
+
+#group_test_DA: 
+n_train_DA : 50 # N patients to train using GT
+condition_DA : None #'lambda df: (df["DS_Origin"] == "APHM")'
+condition_DB : [["magnetic_field_strength", [3]]]
+
+monitoring_parameters:
+  
+  #monitoring_1: ["magnetic_field_strength", "slice_thickness", "scanner_model", "manufacturer"]
+  #monitoring_2: ["age", "gender", "institute", "repetition_time", "echo_time"]
+  keep_path_groups: null
+  keep_classes: ["DSC All_Organs"]
+
+  replace : {'magnetic_field_strength': 'Field Strength', 'slice_thickness': 'Slice Thickness', 'scanner_model': 'Scanner Model',
+            'manufacturer': 'Manufacturer', 'age': 'Age', 'repetition_time': 'Rep. Time', 'echo_time': 'Echo Time', 'gender': 'Sex'}
+
+  replace_fcts : 
+    scanner_model:  {'Signa HDxt': 'Signa HDxt',
+                      'GENESIS_SIGNA': 'Genesis Signa',
+                      'SIGNA EXCITE': 'Signa Excite',
+                      'unkown': 'Unknown',
+                      'SIGNA HDx': 'Signa HDx',
+                      'Intera': 'Intera',
+                      'DISCOVERY MR750': 'Discovery MR750',
+                      'Achieva': 'Achieva',
+                      'Optima MR450w': 'Optima MR450w',
+                      'Espree': 'Espree',
+                      'Skyra': 'Skyra',
+                      'Skyra_fit': 'Skyra Fit',
+                      'Avanto_fit': 'Avanto Fit',
+                      'Prisma': 'Prisma',
+                      'MAGNETOM Vida': 'Vida',
+                      'MAGNETOM Skyra': 'Skyra',
+                      'Ingenia Elition X': 'Elition x',
+                      'MAGNETOM Vida Fit': 'Vida Fit',
+                      'MAGNETOM Free.Max': 'Free.Max'}
+
+    manufacturer: {'ge': 'GE', 'unkown': 'Unknown', 'philips': 'Philips', 'siemens': 'Siemens'}
+    gender: {'f': 'Female', 'm': 'Male'}
+
+  monitoring_1 : ['Age', 'Sex', 'Manufacturer', 'Scanner Model']
+  monitoring_2 : ['Field Strength', 'Slice Thickness', 'Rep. Time', 'Echo Time']
+
+
+# Segmentation settings
+
+segmentation_parameters:
+
+  img_size: 192
+  scale: 65535
+  batch_size : 8
+  n_classes: 2
+  class_names: ['BG','All_Organs']
+  tracked_classes: [1]
+  primary_class: 1
+  crop_strategy: whole_slice
+  n_epochs_basis: 100
+  adapt_num_epochs: False
+  num_trainings : 2
+  hp_max_ratio : False
+  
+segmentation_model: 
+
+  name:             "fpn_efficientnetb4"
+  arch:             "fpn"
+  encoder_name:     "efficientnet-b4"
+  encoder_weights:  "imagenet"
+    
+synth_gmm_parameters:
+    enabled:     False
+    p:           0.5
+    mu_range:    (0.0, 1.0)
+    sigma_range: (0.0, 35.0 / 255.0)
+    apply_bias:  True
+
+# Quality control settings
+
+qc_mode: '2d'
+positional_encoding: True
+model_arch: legacy
+k_filters: 45
+direct_qc_load: True
+list_model_names: [["TS", "/disk01/Joris/Experiments/QC4Bias/TS/Liver_AllOrgans_2D_Corrected/weights/QCUNet_2D_TS_best.keras"]]
+
+
+criteria:
+  3D_in: 
+      DSC All_Organs: ["sup", 0.88]
+      MVSF All_Organs: ["inf", 0.1]        
+  2D_in:  
+      DSC All_Organs: ["sup", 0.90]
+      MVSF All_Organs: ["inf", 0.1]
+  
+  2D_out:
+      DSC All_Organs: ["sup", 0.88]
+      MVSF All_Organs: ["inf", 0.15]
+      

@@ -413,3 +413,146 @@ class QCGenerator(tf.keras.utils.Sequence):
     def on_epoch_end(self):
         """Reshuffle the dataframe between epochs."""
         self.df = self.df.sample(frac=1.0).reset_index(drop=True)
+
+
+class QCGeneratorXP(tf.keras.utils.Sequence):
+    """
+    Keras data generator for QC model training.
+
+    Supports both new and legacy dataframe formats.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+    n_classes : int
+        Number of segmentation classes.
+    img_size : int
+        Spatial resolution (images resized to img_size x img_size).
+    batch_size : int
+    augment : bool
+        Enable augmentation (False for validation).
+    p_zero_image : float
+        Probability of setting image to zero (mask-only prediction).
+    primary_class : int
+        Class index used for DSC gating of geometric augmentation.
+    dsc_min_for_crop : float
+        Minimum DSC to allow geometric augmentation.
+    steps_per_epoch : int
+        Number of batches per epoch.
+    img_root : str
+        Image root directory for legacy format.
+    data_root : str
+        Prediction root directory for legacy format.
+    synth_gmm_cfg : dict or None
+        SynthGMM augmentation config.
+    """
+
+    def __init__(
+        self,
+        df: pd.DataFrame,
+        n_classes: int = 5,
+        img_size: int = 128,
+        batch_size: int = 24,
+        augment: bool = True,
+        p_zero_image: float = 0.30,
+        primary_class: int = 1,
+        dsc_min_for_crop: float = 0.30,
+        steps_per_epoch: int = 6000,
+        img_root:  str = '',
+        data_root: str = '',
+        synth_gmm_cfg: dict | None = None,
+        slice_position: bool = False,
+        idx_random: bool = True,
+    ):
+        self.df               = df.reset_index(drop=True)
+        self.n_classes        = n_classes
+        self.img_size         = img_size
+        self.batch_size       = batch_size
+        self.augment          = augment
+        self.p_zero_image     = p_zero_image
+        self.primary_class    = primary_class
+        self.dsc_min_for_crop = dsc_min_for_crop
+        self._steps           = steps_per_epoch
+        self.img_root         = img_root
+        self.data_root        = data_root
+        self.fmt              = detect_format(df)
+        self.slice_position   = slice_position
+        self.random = idx_random
+        self._dc_primary_col = f'dc_class{primary_class}'
+
+        # SynthGMM: replace MRI with a synthetic image
+        cfg = synth_gmm_cfg or {}
+        if cfg.get('enabled', False):
+            self._synth_gmm = SynthGMMAugment(
+                mu_range    = cfg.get('mu_range',    (0.0, 1.0)),
+                sigma_range = cfg.get('sigma_range', (0.0, 35.0 / 255.0)),
+                apply_bias  = cfg.get('apply_bias',  True),
+            )
+            self._p_synth_gmm = float(cfg.get('p', 0.5))
+        else:
+            self._synth_gmm   = None
+            self._p_synth_gmm = 0.0
+
+    def __len__(self) -> int:
+        return self._steps
+
+    def __getitem__(self, _idx: int):
+        """Return a random batch (independent of _idx)."""
+        if self.random:
+
+            indices = np.random.randint(0, len(self.df), self.batch_size)
+        else:
+            indices = np.arange(_idx * self.batch_size,(_idx + 1) * self.batch_size) % len(self.df)    
+            
+        sz = self.img_size
+
+        X_batch = np.zeros((self.batch_size, sz, sz, self.n_classes + 1),
+                           dtype=np.float32)
+        if self.slice_position:
+            position_batch = np.zeros((self.batch_size, 1),
+                           dtype=np.float32)
+        Y_batch = np.zeros((self.batch_size, 1, 1, 2 * self.n_classes),
+                           dtype=np.float32)
+
+        for b, idx in enumerate(indices):
+            row = self.df.iloc[idx]
+            
+            try:
+                img, mask = self._load(row)
+            except (FileNotFoundError, cv2.error):
+                continue  # corrupted row -> silent skip
+
+            mask = np.clip(mask, 0, self.n_classes - 1)
+            
+            if self.slice_position:
+                slice_position = row['Slice_Position']
+
+            # -- Zero image (force mask-only prediction) -----------------
+            if random.random() < self.p_zero_image:
+                img = np.zeros_like(img)
+
+            # -- One-hot encode the mask ---------------------------------
+            mask_oh = np.eye(self.n_classes, dtype=np.float32)[mask]  # (H,W,C)
+
+            # -- Assemble input ------------------------------------------
+            X_batch[b, :, :, 0]  = img
+            X_batch[b, :, :, 1:] = mask_oh
+
+            # Position encoding if present
+            if self.slice_position:
+                position_batch[b,:] = slice_position
+
+        if not self.slice_position:
+            return X_batch, Y_batch
+        else:
+            #print(X_batch.shape, position_batch.shape)
+            return (X_batch, position_batch), Y_batch
+
+    def _load(self, row: pd.Series) -> tuple[np.ndarray, np.ndarray]:
+        if self.fmt == 'new':
+            return _load_new(row, self.img_size)
+        return _load_old(row, self.img_root, self.data_root, self.img_size)
+
+    def on_epoch_end(self):
+        """Reshuffle the dataframe between epochs."""
+        self.df = self.df.sample(frac=1.0).reset_index(drop=True)
