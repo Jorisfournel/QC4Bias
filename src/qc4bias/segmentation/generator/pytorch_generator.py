@@ -178,15 +178,15 @@ def get_train_test_dataloaders(
     df_experiment_DA = df_experiment[df_experiment["Usage"] == "DA"]
 
     df_paths = get_paths_from_dataset_DF(df_experiment_DA, cfg)
-    x_all_train, y_train = df_paths['image_path'].values, df_paths['gt_path'].values
+    x_all_train, y_train = list(df_paths['image_path'].values), list(df_paths['gt_path'].values)
     
     if df_current_pseudo.empty:
         x_all_pseudo, y_pseudo = [], []
 
     else:
         df_paths = get_paths_from_dataset_DF(df_current_pseudo, cfg, True)
-        x_all_pseudo, y_pseudo = df_paths['image_path'].values, df_paths['gt_path'].values
-        names_pseudo = df_paths[cfg['id_col']].values
+        x_all_pseudo, y_pseudo = list(df_paths['image_path'].values), list(df_paths['gt_path'].values)
+        names_pseudo = list(df_paths[cfg['id_col']].values)
 
     n_total = len(x_all_train)
     n_gt_human, n_gt_pseudo = n_total, len(x_all_pseudo)
