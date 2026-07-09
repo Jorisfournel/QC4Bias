@@ -162,6 +162,13 @@ def main():
         )
         metrics_2D = AddSlicePositionv2(metrics_2D, cfg, column="suffix", n_categories=15)
         qc_2D, qc_3D = qc_inference(metrics_2D, metrics_3D, cfg, segmentation_parameters)
+        qc_2D.to_csv(os.path.join(folder_current_step, 'Quality', 'QC_2D.csv'), index=False)
+        qc_3D.to_csv(os.path.join(folder_current_step, 'Quality', 'QC_3D.csv'), index=False)
+
+        qc_2D_mask, qc_3D_mask = qc_inference(metrics_2D, metrics_3D, cfg, segmentation_parameters, mask_only=True)
+        qc_2D_mask.to_csv(os.path.join(folder_current_step, 'Quality', 'QC_2D_Mask.csv'), index=False)
+        qc_3D_mask.to_csv(os.path.join(folder_current_step, 'Quality', 'QC_3D_Mask.csv'), index=False)
+
 
         metrics = {}
         metrics['metrics_2D'] = metrics_2D.copy()

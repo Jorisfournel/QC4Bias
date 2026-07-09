@@ -1064,10 +1064,15 @@ def ControlQualityv2(df_experiment, path_folder_results, suffix_save, model_qc, 
 
 from qc4bias.QC.TrainQC.qc_generator_2D import QCGeneratorXP
 
-def qc_inference(metrics_2D, metrics_3D, cfg, segmentation_parameters):
+def qc_inference(metrics_2D, metrics_3D, cfg, segmentation_parameters, mask_only=False):
 
     # 1. Définir générateur 
     metrics_2D['image_path'] = metrics_2D['Path_Patient_DS'] + '/' + cfg['folder_img'] + '/'+  metrics_2D["suffix"]
+
+    if mask_only:
+        p_zero_image = 1
+    else:
+        p_zero_image = 0
 
     gen_test = QCGeneratorXP(
             df=metrics_2D,
@@ -1075,11 +1080,12 @@ def qc_inference(metrics_2D, metrics_3D, cfg, segmentation_parameters):
             img_size=segmentation_parameters['img_size'],
             batch_size=segmentation_parameters['batch_size'],
             augment=False,
-            p_zero_image=0.0,
+            p_zero_image=p_zero_image,
             steps_per_epoch= (len(metrics_2D) // segmentation_parameters['batch_size']) + 1,
             slice_position=cfg['positional_encoding'],
             idx_random=False,
         )
+    
     if cfg['direct_qc_load']:
         for qc_model in cfg['list_model_names']:
             name_qc, path_model = qc_model
