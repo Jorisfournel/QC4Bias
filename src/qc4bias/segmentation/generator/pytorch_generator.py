@@ -24,7 +24,7 @@ from imgaug.augmentables.segmaps import SegmentationMapsOnImage
 import imgaug as ia
 import imgaug.augmenters as iaa
 
-from qc4bias.ds_creation.analysis import get_paths_from_dataset_DF
+#from qc4bias.ds_creation.analysis import get_paths_from_dataset_DF
 from qc4bias.synth_gmm import SynthGMMAugment
 
 # ── Augmentation pipeline (identical to TF version) ─────────────────────────
@@ -127,6 +127,7 @@ class SegmentationDataset(Dataset):
         # SynthGMM : remplace l'image par une version synthétique depuis le GT label.
         # Appliqué après l'augmentation géométrique (label déjà augmenté).
         # L'image résultante est répétée sur les 3 canaux pour conserver le format RGB.
+
         if self._synth_gmm is not None and random.random() < self._p_synth_gmm:
             synth = self._synth_gmm(label)          # (H, W) float32
             image = np.stack([synth, synth, synth], axis=-1)   # (H, W, 3)
@@ -185,6 +186,7 @@ def get_train_test_dataloaders(
     else:
         df_paths = get_paths_from_dataset_DF(df_current_pseudo, cfg, True)
         x_all_pseudo, y_pseudo = df_paths['image_path'].values, df_paths['gt_path'].values
+        names_pseudo = df_paths[cfg['id_col']].values
 
     n_total = len(x_all_train)
     n_gt_human, n_gt_pseudo = n_total, len(x_all_pseudo)
@@ -214,19 +216,18 @@ def get_train_test_dataloaders(
         print("Ratio pseudo to human annotations is now:", ratio_human_pseudo)
 
     # Separate reference-group vs. non-reference-group pseudo-labels
-    x_all_pseudo_non_GA = [x for x in x_all_pseudo if df_experiment[df_experiment[cfg['id_col']] == x.split("/")[-3]][cfg['bias_axis']].values[0] not in group_train_DA]
-    
-    x_all_pseudo_GA = [x for x in x_all_pseudo if df_experiment[df_experiment[cfg['id_col']] == x.split("/")[-3]][cfg['bias_axis']].values[0] in group_train_DA]
-    
-    y_pseudo_non_GA = [x for x in y_pseudo if df_experiment[df_experiment[cfg['id_col']] == x.split("/")[-3]][cfg['bias_axis']].values[0] not in group_train_DA]
-    
-    y_pseudo_GA = [x for x in y_pseudo if df_experiment[df_experiment[cfg['id_col']] == x.split("/")[-3]][cfg['bias_axis']].values[0] in group_train_DA]
+    x_all_pseudo_non_GA = [x for n, x in enumerate(x_all_pseudo) if df_experiment[df_experiment[cfg['id_col']] == names_pseudo[n]][cfg['bias_axis']].values[0] not in group_train_DA]
+    x_all_pseudo_GA = [x for n, x in enumerate(x_all_pseudo) if df_experiment[df_experiment[cfg['id_col']] == names_pseudo[n]][cfg['bias_axis']].values[0] in group_train_DA]
 
+    y_pseudo_non_GA = [x for n, x in enumerate(y_pseudo) if df_experiment[df_experiment[cfg['id_col']] == names_pseudo[n]][cfg['bias_axis']].values[0] not in group_train_DA]
+    y_pseudo_GA = [x for n, x in enumerate(y_pseudo) if df_experiment[df_experiment[cfg['id_col']] == names_pseudo[n]][cfg['bias_axis']].values[0] in group_train_DA]
+    
     n_pseudo_non_GA = len(y_pseudo_non_GA)
 
     shuffle_idx = np.random.choice(range(max(n_pseudo_non_GA, 1)), max(n_pseudo_non_GA, 1), replace=False) if n_pseudo_non_GA > 0 else []
     
     if n_pseudo_non_GA > 0:
+        
         x_all_pseudo_non_GA = [x_all_pseudo_non_GA[i] for i in shuffle_idx]
         y_pseudo_non_GA = [y_pseudo_non_GA[i] for i in shuffle_idx]
 
