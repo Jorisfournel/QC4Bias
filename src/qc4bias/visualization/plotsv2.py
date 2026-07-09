@@ -52,7 +52,7 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
         min_group_size = 5,
         n_bins = 4,
         font_size =40,
-        y_lim  = (0.3,1),
+        y_lim  = (0.2,1),
         generate_boxplots = True,
         show_factor_name = True,   # False → retire le nom du facteur en gras
         show_metric_value = False,  # True  → affiche la valeur métrique après chaque sous-groupe
@@ -112,7 +112,7 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
                         name_A         = config_comp['experiment_name'].replace('_', ' ').replace('metrics', 'GT'),
                         name_B         = config['experiment_name'].replace('_', ' '),
                         path_save      = os.path.join(output_dir, config_comp['experiment_name']+'vs'+config['experiment_name']),
-                        ylim           = [0.3,1],
+                        ylim           = [0.2,1],
                         font_size = 50,
                         show_title=True,
                     )
@@ -129,7 +129,7 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
                         name_A         = config_comp['experiment_name'].replace('_', ' ').replace('metrics', 'GT'),
                         name_B         = config['experiment_name'].replace('_', ' '),
                         path_save      = os.path.join(output_dir, config_comp['experiment_name']+'vs'+config['experiment_name']),
-                        ylim           = [0.3,1],
+                        ylim           = [0.2,1],
                         font_size = 50,
                         show_title=True,
                     )

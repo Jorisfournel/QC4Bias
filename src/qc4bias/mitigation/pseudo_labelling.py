@@ -21,7 +21,7 @@ def GeneratePseudoWithQC(step, qc_2D, qc_3D, cfg, df_current_pseudo, experiment_
        exclude_pseudo = list(df_current_pseudo['pred_path']) 
 
        # Exclude them from further analysis
-       qc_2D_criteria = qc_2D_criteria[~qc_2D_criteria.Path.isin(exclude_pseudo)]
+       qc_2D_criteria = qc_2D_criteria[~qc_2D_criteria['pred_path'].isin(exclude_pseudo)]
      
        qc_2D_criteria, qc_3D_criteria = IntersectQCLevels(qc_2D_criteria, qc_3D_criteria, id_col, cut_level='2D')
      
