@@ -183,7 +183,8 @@ def get_train_test_dataloaders(
         x_all_pseudo, y_pseudo = [], []
 
     else:
-        x_all_pseudo, y_pseudo = get_paths_from_dataset_DF(df_current_pseudo, cfg, True)
+        df_paths = get_paths_from_dataset_DF(df_current_pseudo, cfg, True)
+        x_all_pseudo, y_pseudo = df_paths['image_path'].values, df_paths['gt_path'].values
 
     n_total = len(x_all_train)
     n_gt_human, n_gt_pseudo = n_total, len(x_all_pseudo)

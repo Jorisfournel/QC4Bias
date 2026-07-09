@@ -73,18 +73,18 @@ def get_paths_from_dataset_DF(df, cfg, pseudo=False):
     else:
         
         for _, row in df.iterrows():
-
-            root_im = row['Path_Patient_DS']
-
-            root_pred = os.path.join(row['Root_Pred'], '/'.join(root_im.split('/')[-2:]))
             
-            path_mask_pseudo = row['Path']
-            path_suffix = path_mask_pseudo.split('/')[-1]
+            root = row['Path_Patient_DS']
+            name = root.split('/')[-1]
+            
+            path_mask_pseudo = row['pred_path']
+            path_image = row['image_path']
 
         #has_gt = True if row['Has_Mask'] == 'GT'
-            x_alls.append(os.path.join(root_im, folder_img, path_suffix))
+            x_alls.append(path_image)
             #x_adas.append(os.path.join(root_im, 'images_ada', path_suffix))
-            ys.append(os.path.join(root_pred, folder_seg, path_mask_pseudo))
+            ys.append(path_mask_pseudo)
+            df_paths = pd.DataFrame(data=zip([name for i in range(len(x_alls))], x_alls, ys), columns=[cfg['id_col'], 'image_path', 'gt_path'])
 
         
     return df_paths # x_alls, ys

@@ -140,7 +140,7 @@ def main():
 
         # ── Train PyTorch model ──
         seg_model = train_seg_model_pytorch(
-            folder_current_step, train_loader, val_loader, n_classes, 2,#num_epochs,
+            folder_current_step, train_loader, val_loader, n_classes, 1,#num_epochs,
             **pytorch_parameters,
         )
         
