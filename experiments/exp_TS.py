@@ -189,7 +189,7 @@ def main():
 
         output_dir = os.path.join(folder_current_step, 'Plots2')
 
-        GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True)
+        metrics = GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True)
 
         n_max_filtering = cfg['max_pseudo_step']
 
