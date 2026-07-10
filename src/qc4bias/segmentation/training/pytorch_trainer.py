@@ -90,6 +90,7 @@ def train_seg_model_pytorch(
     # ── Training loop ──
     history = {"loss": [], "val_loss": [], "dice_metric": [], "val_dice_metric": []}
     best_val_metric = float("inf")
+    n_epochs_no_improvement = 0
 
     for epoch in range(num_epochs):
 
@@ -100,7 +101,7 @@ def train_seg_model_pytorch(
         running_metric = 0.0
         n_batches = 0
 
-        for images, labels in tqdm.tqdm(train_loader):
+        for images, labels in train_loader:
             images, labels = images.to(device), labels.to(device)
 
             # with torch.cuda.amp.autocast(enabled=use_amp):
@@ -152,13 +153,20 @@ def train_seg_model_pytorch(
         history["val_dice_metric"].append(val_metric)
 
         # ── Checkpoint (monitor val_dice_metric, lower is better) ──
-        if val_metric < best_val_metric:
-            best_val_metric = val_metric
+        if val_loss < best_val_metric:
+            n_epochs_no_improvement = 0
+            best_val_metric = val_loss
             torch.save(model.state_dict(), save_best_path)
-            print(f"Epoch {epoch+1}/{num_epochs} - val_dice_metric improved to {val_metric:.4f} - saved")
-        elif (epoch + 1) % 50 == 0:
+            print(f"Epoch {epoch+1}/{num_epochs} - val_loss improved to {val_loss:.4f} - saved")
+        else:
+            n_epochs_no_improvement += 1
+            if n_epochs_no_improvement > 9:
+                print("No improvement for ten epochs straight on val set. Early Stopping")
+                break
+            
+        if (epoch + 1) % 50 == 0:
             print(f"Epoch {epoch+1}/{num_epochs} - loss: {epoch_loss:.4f} - val_loss: {val_loss:.4f}")
-
+        
     # Save final weights and reload best
     torch.save(model.state_dict(), save_final_path)
     if os.path.exists(save_best_path):
