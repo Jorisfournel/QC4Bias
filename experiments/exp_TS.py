@@ -188,7 +188,7 @@ def main():
         
         df_pseudo = GeneratePseudoWithQC(
         k, qc_2D, qc_3D, cfg, df_current_pseudo, folder_current_step,
-        n_max_filtering=cfg['max_pseudo_step'], level_filtering="2D",
+        n_max_filtering=cfg['max_pseudo_step'], n_min_filtering=cfg['min_pseudo_step'], level_filtering="2D",
         delete_parameters={"do": True, "rate": 0.5, "delay": 6},
     )
 

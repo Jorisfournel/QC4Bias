@@ -8,7 +8,7 @@ import numpy as np
 
 
     
-def GeneratePseudoWithQC(step, qc_2D, qc_3D, cfg, df_current_pseudo, experiment_folder, n_max_filtering=0, level_filtering='2D', delete_parameters = {'do': False}):
+def GeneratePseudoWithQC(step, qc_2D, qc_3D, cfg, df_current_pseudo, experiment_folder, n_max_filtering=0, n_min_filtering=0, level_filtering='2D', delete_parameters = {'do': False}):
     
     criteria = cfg['criteria']
     id_col = cfg['id_col']
@@ -30,11 +30,11 @@ def GeneratePseudoWithQC(step, qc_2D, qc_3D, cfg, df_current_pseudo, experiment_
      
         if level_filtering == '2D':
             if len(qc_2D_criteria) > n_max_filtering:
-               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, id_col, variable = variable, level=level_filtering, n_max=n_max_filtering)
+               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, id_col, variable = variable, level=level_filtering, n_max=n_max_filtering, n_min=n_min_filtering)
 
         if level_filtering == '3D':
             if len(qc_3D_criteria) > n_max_filtering:
-               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, id_col, variable = variable, level=level_filtering, n_max=n_max_filtering)
+               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, id_col, variable = variable, level=level_filtering, n_max=n_max_filtering, n_min=n_min_filtering)
     
     qc_2D_criteria['Step'] = step
 
@@ -169,7 +169,7 @@ def ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D, id_col, metric_column='DSC c
         
         for axis, group in exclude_groups:
             
-            df_3D, df_2D = df_3D[~df_3D[axis].isin(exclude_groups)], df_2D[~df_2D[axis].isin(exclude_groups)]
+            df_3D, df_2D = df_3D[~df_3D[axis].isin(group)], df_2D[~df_2D[axis].isin(group)]
         
 
     qc_2D, qc_3D = df_2D.copy(), df_3D.copy()
