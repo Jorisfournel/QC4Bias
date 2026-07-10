@@ -37,6 +37,7 @@ setup(
         "nibabel>=3.1",
         "SimpleITK>=2.0",
         "scikit-learn",
+        "nibabel",
     ],
     extras_require={
         # TensorFlow + support GPU (CUDA via nvidia wheels)

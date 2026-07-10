@@ -143,3 +143,8 @@ But du jour: - [X] Recalculer les métriques pour segformer et remplacer df_glob
     - [ ] Ajouter au papier
     - [ ] Préparer reproduction dans package. 
 
+# 10 Juillet 2026
+
+Passage sur le nouvel ordi: installation package via setup_env.sh. Récupération figures?
+
+- Study design: dessiner [ ]
