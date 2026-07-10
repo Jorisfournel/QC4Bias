@@ -194,6 +194,8 @@ def main():
         n_max_filtering = cfg['max_pseudo_step']
 
         if k < 3:
+            n_max_filtering /= 4
+        elif 3 <= k < 5:
             n_max_filtering /= 2
 
         df_pseudo = GeneratePseudoWithQC(
