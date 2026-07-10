@@ -12,7 +12,7 @@ def GeneratePseudoWithQC(step, qc_2D, qc_3D, cfg, df_current_pseudo, experiment_
     
     criteria = cfg['criteria']
     id_col = cfg['id_col']
-
+    variable = cfg['monitoring_parameters']['keep_classes'][0]
     qc_2D_criteria, qc_3D_criteria = ApplyCriteriaOnQCOutput(criteria, qc_2D, qc_3D, id_col)
      
      # Load currently existing pseudo-annotations (exclude from new selection)
@@ -30,11 +30,11 @@ def GeneratePseudoWithQC(step, qc_2D, qc_3D, cfg, df_current_pseudo, experiment_
      
         if level_filtering == '2D':
             if len(qc_2D_criteria) > n_max_filtering:
-               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, id_col, level=level_filtering, n_max=n_max_filtering)
+               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, id_col, variable = variable, level=level_filtering, n_max=n_max_filtering)
 
         if level_filtering == '3D':
             if len(qc_3D_criteria) > n_max_filtering:
-               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, id_col, level=level_filtering, n_max=n_max_filtering)
+               qc_2D_criteria, qc_3D_criteria = DynamicQCFiltering(qc_2D_criteria, qc_3D_criteria, id_col, variable = variable, level=level_filtering, n_max=n_max_filtering)
     
     qc_2D_criteria['Step'] = step
 

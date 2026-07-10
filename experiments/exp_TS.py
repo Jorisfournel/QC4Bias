@@ -181,14 +181,14 @@ def main():
             metrics[key] = prepare_metadata(metrics[key], monitoring_parameters)  
             metrics[key] = metrics[key][metrics[key]['Field Strength'] == 3].reset_index()
 
-        output_dir = os.path.join(folder_current_step, 'Plots')
+        output_dir = os.path.join(folder_current_step, 'Plots2')
 
         GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True)
 
         
         df_pseudo = GeneratePseudoWithQC(
         k, qc_2D, qc_3D, cfg, df_current_pseudo, folder_current_step,
-        n_max_filtering=0, level_filtering="2D",
+        n_max_filtering=cfg['max_pseudo_step'], level_filtering="2D",
         delete_parameters={"do": True, "rate": 0.5, "delay": 6},
     )
 

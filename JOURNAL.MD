@@ -138,9 +138,8 @@ But du jour: - [X] Recalculer les métriques pour segformer et remplacer df_glob
     - [X] QC
     - [X] Visualisation: ajouter radars plots comme dans papier + Boxplots
     - [X] Pseudo et chargement
-
-    - [ ] Lancer expérience.
-    - [ ] Ajouter au papier
+    - [X] Lancer expérience.
+    - [ ] Ajouter au papier : radars TS, métriques TS, méthode TS, training TS. 
     - [ ] Préparer reproduction dans package. 
 
 # 10 Juillet 2026

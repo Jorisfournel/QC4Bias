@@ -94,11 +94,11 @@ model_arch: legacy
 k_filters: 45
 direct_qc_load: True
 list_model_names: [["TS", "/disk01/Joris/Experiments/QC4Bias/TS/Liver_AllOrgans_2D_Corrected/weights/QCUNet_2D_TS_best.keras"]]
-
+max_pseudo_step: 50
 
 criteria:
   3D_in: 
-      DSC All_Organs: ["sup", 0.88]
+      DSC All_Organs: ["sup", 0.9]
       MVSF All_Organs: ["inf", 0.1]        
   2D_in:  
       DSC All_Organs: ["sup", 0.90]
