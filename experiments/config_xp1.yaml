@@ -7,13 +7,13 @@ folder_img: 'PNG/images'
 folder_seg: 'PNG/segmentations'
 
 ## Experiment settings
-name_experience : "XP_TS_01"
+name_experience : "XP_TS_02"
 save_dir: "/disk01/Joris/Experiments/QC4Bias/TS_XP/"
 bias_axis : "magnetic_field_strength"
 group_train_DA : [1.5, 0.55]
 
 #group_test_DA: 
-n_train_DA : 50 # N patients to train using GT
+n_train_DA : 60 # N patients to train using GT
 condition_DA : None #'lambda df: (df["DS_Origin"] == "APHM")'
 condition_DB : [["magnetic_field_strength", [3]]]
 

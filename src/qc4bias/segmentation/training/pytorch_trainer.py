@@ -153,17 +153,19 @@ def train_seg_model_pytorch(
         history["val_dice_metric"].append(val_metric)
 
         # ── Checkpoint (monitor val_dice_metric, lower is better) ──
-        if val_loss < best_val_metric:
+        if val_metric < best_val_metric:
             n_epochs_no_improvement = 0
-            best_val_metric = val_loss
+            best_val_metric = val_metric
             torch.save(model.state_dict(), save_best_path)
-            print(f"Epoch {epoch+1}/{num_epochs} - val_loss improved to {val_loss:.4f} - saved")
+            print(f"Epoch {epoch+1}/{num_epochs} - val_metric improved to {val_metric:.4f} - saved")
         else:
+            
             n_epochs_no_improvement += 1
+            print(f'No improvement for {n_epochs_no_improvement} epochs')
             if n_epochs_no_improvement > 9:
                 print("No improvement for ten epochs straight on val set. Early Stopping")
                 break
-            
+
         if (epoch + 1) % 50 == 0:
             print(f"Epoch {epoch+1}/{num_epochs} - loss: {epoch_loss:.4f} - val_loss: {val_loss:.4f}")
         
