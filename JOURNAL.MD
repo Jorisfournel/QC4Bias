@@ -139,7 +139,7 @@ But du jour: - [X] Recalculer les métriques pour segformer et remplacer df_glob
     - [X] QC
     - [X] Visualisation: ajouter radars plots comme dans papier + Boxplots
     - [X] Pseudo et chargement
-    - [X] Lancer expérience.
+    - [X] Lancer expérience: évaluation du biais bonne, mitigation difficile avec juste 50 patients. 
     - [ ] Ajouter au papier : radars TS, métriques TS, méthode TS, training TS. 
     - [ ] Préparer reproduction dans package. 
 
@@ -149,4 +149,4 @@ Passage sur le nouvel ordi: installation package via setup_env.sh. Récupératio
 
 - Study design: dessiner [X]
 
-- Figures: Diminuer taille de police si plus de 7 groupes [ ]
+- Figures: Diminuer taille de police si plus de 7 groupes [X]
