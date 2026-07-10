@@ -95,6 +95,12 @@ def main():
         print(f"Step {k}/{num_trainings}")
         print(f"{'='*60}")
 
+        folder_previous_steps = natsorted(
+                glob(os.path.join(folder_exp, name_experience + "_Training_*"))
+            )
+        if len(folder_previous_steps) >= k:
+            print(f"Step {k} already done, jumping to the next")
+            continue
         # Load pseudo-labels from previous step
         if k > 1:
             folder_previous_steps = natsorted(
@@ -185,10 +191,14 @@ def main():
 
         GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True)
 
-        
+        n_max_filtering = cfg['max_pseudo_step']
+
+        if k < 3:
+            n_max_filtering /= 2
+
         df_pseudo = GeneratePseudoWithQC(
         k, qc_2D, qc_3D, cfg, df_current_pseudo, folder_current_step,
-        n_max_filtering=cfg['max_pseudo_step'], n_min_filtering=cfg['min_pseudo_step'], level_filtering="2D",
+        n_max_filtering=n_max_filtering, n_min_filtering=cfg['min_pseudo_step'], level_filtering="2D",
         delete_parameters={"do": True, "rate": 0.5, "delay": 6},
     )
 

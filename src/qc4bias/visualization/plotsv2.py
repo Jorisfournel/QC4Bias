@@ -52,32 +52,36 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
         min_group_size = 5,
         n_bins = 4,
         font_size =40,
-        y_lim  = (0.2,1),
+        y_lim  = (0.1,1),
         generate_boxplots = True,
         show_factor_name = True,   # False → retire le nom du facteur en gras
         show_metric_value = False,  # True  → affiche la valeur métrique après chaque sous-groupe
         show_subgroup_names = True,
-        show_title = False
+        show_title = False,
+        show_legend = False,
+        show_metric=False
     )
 
-    
-    # ── 1) Analyse individuelle – QC 2D et QC 3D ────────────────────────────────────────
-    config_qc_3D = {**BASE,
-        'experiment_name': 'QC_3D',
-        'df'  :  metrics['qc_3D'],
-    }
+    if "qc_3D" in metrics.keys():
+        # ── 1) Analyse individuelle – QC 2D et QC 3D ────────────────────────────────────────
+        config_qc_3D = {**BASE,
+            'experiment_name': 'QC_3D',
+            'df'  :  metrics['qc_3D'],
+        }
 
-    out_qc_3D = run_segmentation_analysis(config_qc_3D)
-    bias_qc_3D = out_qc_3D['bias_results']
+        out_qc_3D = run_segmentation_analysis(config_qc_3D)
+        bias_qc_3D = out_qc_3D['bias_results']
 
         # ── 1) Analyse individuelle – QC 2D et QC 3D ────────────────────────────────────────
-    config_qc_2D = {**BASE,
-        'experiment_name': 'QC_2D',
-        'df'  :  metrics['qc_2D'],
-    }
+    if "qc_2D" in metrics.keys():
+        config_qc_2D = {**BASE,
+            'experiment_name': 'QC_2D',
+            'df'  :  metrics['qc_2D'],
+            'font_size': 35,
+        }
 
-    out_qc_2D = run_segmentation_analysis(config_qc_2D)
-    bias_qc_2D = out_qc_2D['bias_results']
+        out_qc_2D = run_segmentation_analysis(config_qc_2D)
+        bias_qc_2D = out_qc_2D['bias_results']
 
     if "metrics_3D" in metrics.keys():
 
@@ -89,10 +93,13 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
         out_metrics_3D = run_segmentation_analysis(config_metrics_3D)
         bias_metrics_3D = out_metrics_3D['bias_results']
 
+    if "metrics_2D" in metrics.keys():
+
             # ── 1) Analyse individuelle – metrics 2D et metrics 3D ────────────────────────────────────────
         config_metrics_2D = {**BASE,
             'experiment_name': 'metrics_2D',
             'df'  :  metrics['metrics_2D'],
+            'font_size': 35,
         }
 
         out_metrics_2D = run_segmentation_analysis(config_metrics_2D)
@@ -100,36 +107,38 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
 
         if compare:
 
-            for out, bias, config in [
-                [out_qc_3D, bias_qc_3D, config_qc_3D],
-            ]:
-                for out_comp, bias_comp, config_comp in [[out_metrics_3D, bias_metrics_3D, config_metrics_3D]]:
-                    
-                    plot_all_two_models_radars_segmentation(
-                        bias_results_A = bias_comp,
-                        bias_results_B = bias,
-                        config         = config_comp,      
-                        name_A         = config_comp['experiment_name'].replace('_', ' ').replace('metrics', 'GT'),
-                        name_B         = config['experiment_name'].replace('_', ' '),
-                        path_save      = os.path.join(output_dir, config_comp['experiment_name']+'vs'+config['experiment_name']),
-                        ylim           = [0.2,1],
-                        font_size = 50,
-                        show_title=True,
-                    )
-            
-            for out, bias, config in [
-                [out_qc_2D, bias_qc_2D, config_qc_2D],
-            ]:
-                for out_comp, bias_comp, config_comp in [[out_metrics_2D, bias_metrics_2D, config_metrics_2D]]:
-                    
-                    plot_all_two_models_radars_segmentation(
-                        bias_results_A = bias_comp,
-                        bias_results_B = bias,
-                        config         = config_comp,      
-                        name_A         = config_comp['experiment_name'].replace('_', ' ').replace('metrics', 'GT'),
-                        name_B         = config['experiment_name'].replace('_', ' '),
-                        path_save      = os.path.join(output_dir, config_comp['experiment_name']+'vs'+config['experiment_name']),
-                        ylim           = [0.2,1],
-                        font_size = 50,
-                        show_title=True,
-                    )
+            if "qc_3D" in metrics.keys() and "metrics_3D" in metrics.keys():
+                for out, bias, config in [
+                    [out_qc_3D, bias_qc_3D, config_qc_3D],
+                ]:
+                    for out_comp, bias_comp, config_comp in [[out_metrics_3D, bias_metrics_3D, config_metrics_3D]]:
+                        
+                        plot_all_two_models_radars_segmentation(
+                            bias_results_A = bias_comp,
+                            bias_results_B = bias,
+                            config         = config_comp,      
+                            name_A         = config_comp['experiment_name'].replace('_', ' ').replace('metrics', 'GT'),
+                            name_B         = config['experiment_name'].replace('_', ' '),
+                            path_save      = os.path.join(output_dir, config_comp['experiment_name']+'vs'+config['experiment_name']),
+                            ylim           = [0.1,1],
+                            font_size = 50,
+                            show_title=True,
+                        )
+
+            if "qc_2D" in metrics.keys() and "metrics_2D" in metrics.keys():
+                for out, bias, config in [
+                    [out_qc_2D, bias_qc_2D, config_qc_2D],
+                ]:
+                    for out_comp, bias_comp, config_comp in [[out_metrics_2D, bias_metrics_2D, config_metrics_2D]]:
+                        
+                        plot_all_two_models_radars_segmentation(
+                            bias_results_A = bias_comp,
+                            bias_results_B = bias,
+                            config         = config_comp,      
+                            name_A         = config_comp['experiment_name'].replace('_', ' ').replace('metrics', 'GT'),
+                            name_B         = config['experiment_name'].replace('_', ' '),
+                            path_save      = os.path.join(output_dir, config_comp['experiment_name']+'vs'+config['experiment_name']),
+                            ylim           = [0.1,1],
+                            font_size = 45,
+                            show_title=True,
+                        )

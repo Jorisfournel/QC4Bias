@@ -24,7 +24,7 @@ monitoring_parameters:
   keep_path_groups: null
   keep_classes: ["DSC All_Organs"]
 
-  replace : {'magnetic_field_strength': 'Field Strength', 'slice_thickness': 'Slice Thickness', 'scanner_model': 'Scanner Model',
+  replace : {'magnetic_field_strength': 'Field Strength', 'slice_thickness': 'Slice Thick.', 'scanner_model': 'Scanner',
             'manufacturer': 'Manufacturer', 'age': 'Age', 'repetition_time': 'Rep. Time', 'echo_time': 'Echo Time', 'gender': 'Sex'}
 
   replace_fcts : 
@@ -51,8 +51,8 @@ monitoring_parameters:
     manufacturer: {'ge': 'GE', 'unkown': 'Unknown', 'philips': 'Philips', 'siemens': 'Siemens'}
     gender: {'f': 'Female', 'm': 'Male'}
 
-  monitoring_1 : ['Age', 'Sex', 'Manufacturer', 'Scanner Model']
-  monitoring_2 : ['Field Strength', 'Slice Thickness', 'Rep. Time', 'Echo Time']
+  monitoring_1 : ['Age', 'Sex', 'Manufacturer', 'Scanner']
+  monitoring_2 : ['Field Strength', 'Slice Thick.', 'Rep. Time', 'Echo Time']
 
 
 # Segmentation settings

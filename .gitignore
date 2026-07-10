@@ -10,7 +10,7 @@
 *.model
 
 # Dossiers de poids
-Hors_Package
+Hors_Package/
 **/Weights/
 weights/
 Sorties/

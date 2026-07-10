@@ -2702,6 +2702,8 @@ def plot_radar_two_models_per_factor_segmentation(
     subgroups = [sg for sg in res_A['subgroups'] if sg in res_B['metric_per_subgroup']]
     if len(subgroups) < 2:
         return None
+    if len(subgroups) > 7:
+        font_size = int(font_size * 0.8)
 
     metric_A = res_A['metric_per_subgroup']
     metric_B = res_B['metric_per_subgroup']
@@ -2767,9 +2769,15 @@ def plot_radar_two_models_per_factor_segmentation(
             ax.add_artist(ab)
             ax.spines['polar'].set_visible(False)
 
-    if show_title:
-        ax.set_title(f"{get_display_name(factor, config)}\n{metric_label}\n", fontsize=font_size+5, pad=60)
-    ax.legend(loc='lower center', bbox_to_anchor=(0.5, -0.5), fontsize=font_size-8)
+    if show_title :
+        if config['show_metric']:
+            ax.set_title(f"{get_display_name(factor, config)}\n{metric_label}\n", fontsize=font_size+5, pad=60)
+        else:
+            ax.set_title(f"{get_display_name(factor, config)}\n", fontsize=font_size+5, pad=60)
+
+    if config["show_legend"]:
+        ax.legend(loc='lower center', bbox_to_anchor=(0.5, -0.5), fontsize=font_size-8)
+        
     ax.grid(True, linestyle='--', linewidth=0.6, alpha=0.7)
 
     if path_save:

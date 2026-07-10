@@ -130,7 +130,8 @@ But du jour: - [X] Recalculer les métriques pour segformer et remplacer df_glob
 
 [X] Vérifier le résultat de l'entraînement:
     - training réussi: MAE 2D 4.5% 3D 3.5%.
-[ ] Si ok, lancer une expérience QC4Bias sur les données TS en local. 
+
+[X] Si ok, lancer une expérience QC4Bias sur les données TS en local. 
     - [X] téléchargement des poids keras.
     - [X] Notebook d'expérience avec modifs du code jusqu'à l'inférence exclu.
     - [X] Inférence
@@ -146,4 +147,6 @@ But du jour: - [X] Recalculer les métriques pour segformer et remplacer df_glob
 
 Passage sur le nouvel ordi: installation package via setup_env.sh. Récupération figures?
 
-- Study design: dessiner [ ]
+- Study design: dessiner [X]
+
+- Figures: Diminuer taille de police si plus de 7 groupes [ ]
