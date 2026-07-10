@@ -140,7 +140,11 @@ But du jour: - [X] Recalculer les métriques pour segformer et remplacer df_glob
     - [X] Visualisation: ajouter radars plots comme dans papier + Boxplots
     - [X] Pseudo et chargement
     - [X] Lancer expérience: évaluation du biais bonne, mitigation difficile avec juste 50 patients. 
-    - [ ] Ajouter au papier : radars TS, métriques TS, méthode TS, training TS. 
+    - [ ] Ajouter au papier : 
+            - radars TS: refaire radars précédents avec nouvelle fonction.
+            - métriques TS: DSC Group?
+            - méthode TS
+            - training TS. 
     - [ ] Préparer reproduction dans package. 
 
 # 10 Juillet 2026

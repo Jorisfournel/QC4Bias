@@ -179,8 +179,8 @@ def main():
         metrics = {}
         metrics['metrics_2D'] = metrics_2D.copy()
         metrics['metrics_3D'] = metrics_3D.copy()
-        metrics['qc_2D'] = qc_2D.copy()
-        metrics['qc_3D'] = qc_3D.copy()
+        metrics['qc_2D'] = qc_2D_mask.copy()
+        metrics['qc_3D'] = qc_3D_mask.copy()
 
         for key in metrics.keys():    
             #metrics[key] = metrics[key].rename(columns=monitoring_parameters['replace'])
@@ -199,7 +199,7 @@ def main():
             n_max_filtering /= 2
 
         df_pseudo = GeneratePseudoWithQC(
-        k, qc_2D, qc_3D, cfg, df_current_pseudo, folder_current_step,
+        k, qc_2D_mask, qc_3D_mask, cfg, df_current_pseudo, folder_current_step,
         n_max_filtering=n_max_filtering, n_min_filtering=cfg['min_pseudo_step'], level_filtering="2D",
         delete_parameters={"do": True, "rate": 0.5, "delay": 6},
     )

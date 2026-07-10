@@ -72,6 +72,8 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
         out_qc_3D = run_segmentation_analysis(config_qc_3D)
         bias_qc_3D = out_qc_3D['bias_results']
 
+        metrics['qc_3D'] = out_qc_3D['df']
+
         # ── 1) Analyse individuelle – QC 2D et QC 3D ────────────────────────────────────────
     if "qc_2D" in metrics.keys():
         config_qc_2D = {**BASE,
@@ -82,6 +84,7 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
 
         out_qc_2D = run_segmentation_analysis(config_qc_2D)
         bias_qc_2D = out_qc_2D['bias_results']
+        metrics['qc_2D'] = out_qc_2D['df']
 
     if "metrics_3D" in metrics.keys():
 
@@ -92,6 +95,7 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
 
         out_metrics_3D = run_segmentation_analysis(config_metrics_3D)
         bias_metrics_3D = out_metrics_3D['bias_results']
+        metrics['metrics_3D'] = out_metrics_3D['df']
 
     if "metrics_2D" in metrics.keys():
 
@@ -104,6 +108,7 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
 
         out_metrics_2D = run_segmentation_analysis(config_metrics_2D)
         bias_metrics_2D = out_metrics_2D['bias_results']
+        metrics['metrics_2D'] = out_metrics_2D['df']
 
         if compare:
 
@@ -142,3 +147,5 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
                             font_size = 45,
                             show_title=True,
                         )
+                        
+    return metrics

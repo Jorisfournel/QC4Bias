@@ -7,7 +7,7 @@ folder_img: 'PNG/images'
 folder_seg: 'PNG/segmentations'
 
 ## Experiment settings
-name_experience : "XP_TS_02"
+name_experience : "XP_TS_03"
 save_dir: "/disk01/Joris/Experiments/QC4Bias/TS_XP/"
 bias_axis : "magnetic_field_strength"
 group_train_DA : [1.5, 0.55]
@@ -99,7 +99,7 @@ min_pseudo_step: 10
 
 criteria:
 
-  Groups: [['gender', ['m']]]
+  #Groups: [['gender', ['m']]]
 
   3D_in: 
       DSC All_Organs: ["sup", 0.9]
