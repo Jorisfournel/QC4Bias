@@ -38,7 +38,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.offsetbox import TextArea, AnnotationBbox, VPacker
-from scipy.stats import mannwhitneyu, ttest_ind
+from scipy.stats import mannwhitneyu, ttest_ind, wilcoxon
 from sklearn.metrics import roc_curve, auc
 import re
 from pathlib import Path
@@ -2271,7 +2271,7 @@ def run_classification_analysis(config):
 def _significance_test_segmentation(values_a, values_b):
     """
     Direct two-sample test between two independent subgroups' raw scores.
-    Welch's t-test (independent samples, unequal variance) — no bootstrap.
+    mannwhitneyu's t-test (independent samples) — no bootstrap.
 
     Returns (p_value, stars) with stars: '***' p<0.001 | '**' p<0.01 |
     '*' p<0.05 | '' otherwise.
@@ -2281,13 +2281,32 @@ def _significance_test_segmentation(values_a, values_b):
     if len(values_a) < 2 or len(values_b) < 2:
         return 1.0, ''
     try:
-        _, p = ttest_ind(values_a, values_b, equal_var=False)
+        _, p = mannwhitneyu(values_a, values_b)
         stars = ('***' if p < 0.001 else '**' if p < 0.01 else '*' if p < 0.05 else '')
         return float(p), stars
     except Exception:
         return 1.0, ''
 
+def _significance_test_segmentation_dep(values_a, values_b):
+    """
+    Direct two-sample test between two dependent subgroups' raw scores.
+    Wilcoxon's t-test (dependent samples) — no bootstrap.
 
+    Returns (p_value, stars) with stars: '***' p<0.001 | '**' p<0.01 |
+    '*' p<0.05 | '' otherwise.
+    """
+    values_a = np.asarray(values_a, dtype=float)
+    values_b = np.asarray(values_b, dtype=float)
+    if len(values_a) < 2 or len(values_b) < 2:
+        return 1.0, ''
+    try:
+        _, p = wilcoxon(values_a, values_b)
+        stars = ('***' if p < 0.001 else '**' if p < 0.01 else '*' if p < 0.05 else '')
+        return float(p), stars
+    except Exception:
+        return 1.0, ''
+
+    
 def compute_bias_per_factor_segmentation(df, factor, score_col='dsc', min_group_size=30):
     """
     Compute mean + SD segmentation score (e.g. DSC) for each subgroup of a
@@ -2580,7 +2599,10 @@ def plot_radar_main_segmentation(bias_results, config, ylim=None, font_size=30,
             + f"\n{mean_gap_label}\n",
             fontsize=font_size + 5, pad=30,
         )
-    ax.legend(loc='lower center', bbox_to_anchor=(0.5, -0.45), fontsize=font_size-8)
+        
+    if config["show_legend"]:    
+        ax.legend(loc='lower center', bbox_to_anchor=(0.5, -0.45), fontsize=font_size-8)
+        
     ax.grid(True, linestyle='--', linewidth=0.6, alpha=0.7)
 
     out = Path(config['output_dir'])
@@ -2852,6 +2874,8 @@ def plot_all_two_models_radars_segmentation(
  
 
     n_total = n_improved = n_sig_improved = n_worse = n_sig_worse = 0
+    improvements, deteriorations = [], []
+
     for factor in all_factors:
         res_A = bias_results_A[factor]
         res_B = bias_results_B[factor]
@@ -2864,25 +2888,29 @@ def plot_all_two_models_radars_segmentation(
 
             a = res_A.get('raw_values', {}).get(sg, np.array([]))
             b = res_B.get('raw_values', {}).get(sg, np.array([]))
-            p_val, _ = _significance_test_segmentation(a, b)
+            p_val, _ = _significance_test_segmentation_dep(a, b)
             is_sig = p_val < 0.05
 
             if b_is_better:
                 n_improved += 1
+                improvements.append(val_b - val_a)
                 if is_sig:
                     n_sig_improved += 1
             else:
                 n_worse += 1
+                deteriorations.append(val_a - val_b)
                 if is_sig:
                     n_sig_worse += 1
 
     summary = dict(n_total=n_total, n_improved=n_improved, n_sig_improved=n_sig_improved,
-                   n_worse=n_worse, n_sig_worse=n_sig_worse)
+                   n_worse=n_worse, n_sig_worse=n_sig_worse, avg_better = round(np.array(improvements).mean(), 3),
+                   avg_worse = round(np.array(deteriorations).mean(), 3))
+    
     print(f"\n{'─'*55}")
     print(f"  Subgroup summary  {name_A} → {name_B}  (segmentation)")
     print(f"{'─'*55}")
-    print(f"  Improved   : {n_improved:3d}/{n_total}  (significantly: {n_sig_improved}/{n_total})")
-    print(f"  Worse      : {n_worse:3d}/{n_total}  (significantly: {n_sig_worse}/{n_total})")
+    print(f"  Improved   : {n_improved:3d}/{n_total} avg: {summary['avg_better']} (significantly: {n_sig_improved}/{n_total})")
+    print(f"  Worse      : {n_worse:3d}/{n_total} avg: {summary['avg_worse']} (significantly: {n_sig_worse}/{n_total})")
     print(f"{'─'*55}\n")
 
     return paths, summary
@@ -2967,7 +2995,7 @@ def save_experiment_results_segmentation(bias_results, config, ylim=None, font_s
         plot_radar_main_segmentation(
             bias_results, config, ylim=config.get('y_lim', ylim), font_size=fs,
             show_factor_name=show_factor_name, show_metric_value=show_metric_value,
-            show_subgroup_names=show_subgroup_names, show_title=show_title,
+            show_subgroup_names=show_subgroup_names, show_title=show_title, 
             metric_label=metric_label,
         )
     )

@@ -2,13 +2,49 @@ import os
 import pandas as pd
 import numpy as np
 from natsort import natsorted, index_natsorted, order_by_index
-from scipy.stats import mannwhitneyu, ks_2samp
-
+from scipy.stats import mannwhitneyu, ks_2samp, ttest_1samp
 from PIL import Image, ImageDraw, ImageFont
 
 import plotly.express as px
 import matplotlib.pyplot as plt
 import matplotlib.table as tbl
+
+def tableau_perf(method_name, df_qc, df_gt, classe, factor_list):
+
+    print(f'Start analysis for {method_name}')
+    # global biais, MAE 
+
+    vect_diff = df_qc[classe].values - df_gt[classe].values
+    global_bias = str(vect_diff.mean().round(3)) + '±' + str(vect_diff.std().round(3))
+    mae = str(np.abs(vect_diff).mean().round(3)) + '±' + str(np.abs(vect_diff).std().round(3)) 
+    p_bias = ttest_1samp(vect_diff, popmean=0).pvalue
+    print(f'Biais global de {global_bias} avec p={p_bias.round(5)}, MAE de {mae}')
+
+    # groupe
+
+    diffs = []
+
+    for col in factor_list:
+        
+        for group in df_qc[col].value_counts().index:
+
+            mean_qc = df_qc[df_qc[col] == group][classe].mean()
+            mean_gt = df_gt[df_gt[col] == group][classe].mean()
+
+            diff = mean_qc - mean_gt
+
+            diffs.append(diff)
+        
+    #mae = str(round(np.abs(np.array(diffs)).mean(), 3)) + ' ' + str(round(np.abs(np.array(diffs)).std(), 3))
+    vect_diff_gr = np.array(diffs)
+    
+    global_bias = str(vect_diff_gr.mean().round(3)) + '±' + str(vect_diff_gr.std().round(3))
+    mae = str(np.abs(vect_diff_gr).mean().round(3)) + '±' + str(np.abs(vect_diff_gr).std().round(3)) 
+        
+    p_bias = ttest_1samp(vect_diff_gr, popmean=0).pvalue
+    print(f'Biais groupe de {global_bias} avec p={p_bias.round(5)}, MAE de {mae}')
+
+    return vect_diff, vect_diff_gr
 
 
 def SaveMonitoringTables(monitoring_parameters, metrics, save_folder, plot=False):

@@ -40,7 +40,7 @@ from qc4bias.visualization.bias_analysis import run_segmentation_analysis, plot_
 import os
 
 
-def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
+def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, y_lim=(0.1,1), show_legend= False, font_size=40, compare=True):
     
     # ── Config partagée ────────────────────────────────────────────────────────────
     SELECTED_FACTORS = monitoring_parameters['monitoring_1'] + monitoring_parameters['monitoring_2']
@@ -51,14 +51,14 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
         selected_factors = SELECTED_FACTORS,
         min_group_size = 5,
         n_bins = 4,
-        font_size =40,
-        y_lim  = (0.1,1),
+        font_size =font_size,
+        y_lim  = y_lim,
         generate_boxplots = True,
         show_factor_name = True,   # False → retire le nom du facteur en gras
         show_metric_value = False,  # True  → affiche la valeur métrique après chaque sous-groupe
         show_subgroup_names = True,
         show_title = False,
-        show_legend = False,
+        show_legend = show_legend,
         show_metric=False
     )
 
@@ -126,7 +126,7 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
                             name_B         = config['experiment_name'].replace('_', ' '),
                             path_save      = os.path.join(output_dir, config_comp['experiment_name']+'vs'+config['experiment_name']),
                             ylim           = [0.1,1],
-                            font_size = 50,
+                            font_size = font_size+10,
                             show_title=True,
                         )
 
@@ -144,8 +144,82 @@ def GeneratePlotsBias(metrics, monitoring_parameters, output_dir, compare=True):
                             name_B         = config['experiment_name'].replace('_', ' '),
                             path_save      = os.path.join(output_dir, config_comp['experiment_name']+'vs'+config['experiment_name']),
                             ylim           = [0.1,1],
-                            font_size = 45,
+                            font_size = font_size + 5,
                             show_title=True,
                         )
+                        
+    return metrics
+
+
+
+def CompareBias(metrics, monitoring_parameters, output_dir, y_lim=(0.1,1), font_size=40, show_legend = False, compare=True):
+    
+    # ── Config partagée ────────────────────────────────────────────────────────────
+    SELECTED_FACTORS = monitoring_parameters['monitoring_1'] + monitoring_parameters['monitoring_2']
+
+    BASE = dict(
+        output_base_dir  = output_dir,
+        score_col  = monitoring_parameters['keep_classes'][0],
+        selected_factors = SELECTED_FACTORS,
+        min_group_size = 5,
+        n_bins = 4,
+        font_size =font_size,
+        y_lim  = y_lim,
+        generate_boxplots = True,
+        show_factor_name = True,   # False → retire le nom du facteur en gras
+        show_metric_value = False,  # True  → affiche la valeur métrique après chaque sous-groupe
+        show_subgroup_names = True,
+        show_title = False,
+        show_legend = show_legend,
+        show_metric=False
+    )
+
+    if "m1" in metrics.keys():
+        # ── 1) Analyse individuelle – QC 2D et QC 3D ────────────────────────────────────────
+        config_m1 = {**BASE,
+            'experiment_name': 'Model 1',
+            'df'  :  metrics['m1'],
+        }
+
+        out_m1 = run_segmentation_analysis(config_m1)
+        bias_m1 = out_m1['bias_results']
+
+        metrics['m1'] = out_m1['df']
+
+        # ── 1) Analyse individuelle – QC 2D et QC 3D ────────────────────────────────────────
+    if "m2" in metrics.keys():
+        # ── 1) Analyse individuelle – QC 2D et QC 3D ────────────────────────────────────────
+        config_m2 = {**BASE,
+            'experiment_name': 'Model 2',
+            'df'  :  metrics['m2'],
+        }
+
+        out_m2 = run_segmentation_analysis(config_m2)
+        bias_m2 = out_m2['bias_results']
+
+        metrics['m2'] = out_m2['df']
+
+    
+        if compare:
+
+            if "m1" in metrics.keys() and "m2" in metrics.keys():
+                for out, bias, config in [
+                    [out_m1, bias_m1, config_m1],
+                ]:
+                    for out_comp, bias_comp, config_comp in [[out_m2, bias_m2, config_m2]]:
+                        
+                        plot_all_two_models_radars_segmentation(
+                            bias_results_A = bias_comp,
+                            bias_results_B = bias,
+                            config         = config_comp,      
+                            name_A         = config_comp['experiment_name'].replace('_', ' ').replace('metrics', 'GT'),
+                            name_B         = config['experiment_name'].replace('_', ' '),
+                            path_save      = os.path.join(output_dir, config_comp['experiment_name']+'vs'+config['experiment_name']),
+                            ylim           = [0.1,1],
+                            font_size = font_size+10,
+                            show_title=True,
+                        )
+
+            
                         
     return metrics
