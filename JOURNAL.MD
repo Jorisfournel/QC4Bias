@@ -367,9 +367,17 @@ Galati, F., Zuluaga, M.A. (2021). Efficient Model Monitoring for Quality Control
 
 [X] Intro et discussion ré-écrites.
  
-Prochaine étape: [ ] repasser un coup sur les figures. 
-                 [ ] légendes
-                 [ ] placement
+Prochaine étape: [X] repasser un coup sur les figures. 
+                 [X] légendes
+                 [X] placement
                  [ ] code
-                 [ ] cover letter
-                 [ ] feedback
+                 [X] cover letter
+                 [X] envoyer pour feedback
+
+# 28 Aout 2026
+
+- [ ] Mise à jour dépôt Github:
+    - Total segmentator:
+        - Code pré-traitement
+        
+    Code sur l'autre ordi!
