@@ -9,6 +9,8 @@ This repository accompanies our paper submission. It provides:
 
 ---
 
+![plot](./images/visual_abstract.png)
+
 ## Table of Contents
 
 1. [Requirements](#requirements)
@@ -101,7 +103,7 @@ cd src/qc4bias/QC/TrainQC
 python train_qc.py --config cfg_legacy_TS_Liver
 ```
 
-### 3. Bias discovery/mitigation experiment
+### 4. Bias discovery/mitigation experiment
 
 YAML configuration in experiments/config_xp1.yaml
 
