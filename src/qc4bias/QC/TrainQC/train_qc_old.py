@@ -6,7 +6,10 @@ or in a TaskConfig YAML file.
 
 Usage:
     cd TrainQC
-    python train_qc.py [--config configs/tasks/brats.yaml]
+    python train_qc.py [--n_classes 5] [--epochs 160]
+                       [--batch_size 24] [--steps 6000]
+                       [--model_name model_qc_v2]
+                       [--task configs/tasks/brats.yaml]
 
 Outputs (in output/):
     weights/<model_name>_best.keras  - best model (val loss)
@@ -32,7 +35,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 import config_train as cfg
 
-os.environ['CUDA_VISIBLE_DEVICES'] = '1'#cfg.GPU_ID
+os.environ['CUDA_VISIBLE_DEVICES'] = cfg.GPU_ID
 
 import tensorflow as tf
 from qc_model import build_qc_model, compile_model
@@ -42,9 +45,9 @@ from qc4bias.QC.TrainQC.qc_generator_2D import QCGenerator
 
 ### 
 
-def _get_img_size(cfg):
+def _get_img_size():
     """Get img_size from config, defaulting to 128."""
-    return getattr(cfg, 'IMG_SIZE')
+    return getattr(cfg, 'IMG_SIZE', 128)
 
 
 def _get_primary_class():
@@ -78,7 +81,12 @@ def build_model(n_classes: int, img_size: int,
 
 def parse_args():
     p = argparse.ArgumentParser()
-    p.add_argument('--config', default=None,
+    p.add_argument('--n_classes',  type=int,   default=cfg.N_CLASSES)
+    p.add_argument('--epochs',     type=int,   default=cfg.N_EPOCHS)
+    p.add_argument('--batch_size', type=int,   default=cfg.BATCH_SIZE)
+    p.add_argument('--steps',      type=int,   default=cfg.STEPS_PER_EPOCH)
+    p.add_argument('--model_name', default=cfg.MODEL_NAME)
+    p.add_argument('--task', default=None,
                    help='Path to TaskConfig YAML (overrides config_train.py values)')
     return p.parse_args()
 
@@ -99,17 +107,12 @@ def load_and_split_sources(cfg) -> tuple[pd.DataFrame, pd.DataFrame]:
         if 'Patient_Name' not in df.columns:
             if 'names' in df.columns:
                 df['Patient_Name'] = df['names'].astype(str)
-            elif 'image_id' in df.columns:
-                df['Patient_Name'] = df['image_id'].astype(str)
             else:
                 df['Patient_Name'] = os.path.splitext(os.path.basename(src['path']))[0]
 
         # Normalise DS_Origin
         if 'DS_Origin' not in df.columns:
-            if 'institute' in df.columns:
-                df['DS_Origin'] = df['source']
-            else:
-                df['DS_Origin'] = os.path.splitext(os.path.basename(src['path']))[0]
+            df['DS_Origin'] = os.path.splitext(os.path.basename(src['path']))[0]
 
         # Convert legacy -> new format
         if fmt == 'legacy':
@@ -136,36 +139,28 @@ def load_and_split_sources(cfg) -> tuple[pd.DataFrame, pd.DataFrame]:
         df_all = df_all[df_all['DS_Origin'].isin(cfg.FILTER_DS_ORIGIN)]
     if cfg.FILTER_PATHOLOGICAL_GROUP and 'Pathological_Group' in df_all.columns:
         df_all = df_all[df_all['Pathological_Group'].isin(cfg.FILTER_PATHOLOGICAL_GROUP)]
-    
+
     print(f"  Total after merge + filters: {len(df_all):,} rows")
 
-    # CHOSE TEST
-    if cfg.TEST_MAGNETIC_STRENGTH and 'magnetic_field_strength' in df_all.columns:
-        #df_all = df_all[df_all['Pathological_Group'].isin(cfg.FILTER_PATHOLOGICAL_GROUP)]
-        df_train = df_all[~df_all['magnetic_field_strength'].isin(cfg.TEST_MAGNETIC_STRENGTH)].reset_index(drop=True)
-        df_test  = df_all[df_all['magnetic_field_strength'].isin(cfg.TEST_MAGNETIC_STRENGTH)].reset_index(drop=True)
-    else:
-    
-        # Patient-level split stratified by DS_Origin
-        patients = df_all[['Patient_Name', 'DS_Origin']].drop_duplicates()
-        rng      = np.random.default_rng(cfg.SPLIT_SEED)
+    # Patient-level split stratified by DS_Origin
+    patients = df_all[['Patient_Name', 'DS_Origin']].drop_duplicates()
+    rng      = np.random.default_rng(cfg.SPLIT_SEED)
 
-        train_pats, test_pats = [], []
-        for _, grp in patients.groupby('DS_Origin'):
-            pats = grp['Patient_Name'].tolist()
-            rng.shuffle(pats)
-            n_test = max(1, round(len(pats) * cfg.TEST_PATIENT_FRACTION))
-            test_pats.extend(pats[:n_test])
-            train_pats.extend(pats[n_test:])
+    train_pats, test_pats = [], []
+    for _, grp in patients.groupby('DS_Origin'):
+        pats = grp['Patient_Name'].tolist()
+        rng.shuffle(pats)
+        n_test = max(1, round(len(pats) * cfg.TEST_PATIENT_FRACTION))
+        test_pats.extend(pats[:n_test])
+        train_pats.extend(pats[n_test:])
 
-        df_train = df_all[df_all['Patient_Name'].isin(train_pats)].reset_index(drop=True)
-        df_test  = df_all[df_all['Patient_Name'].isin(test_pats)].reset_index(drop=True)
+    df_train = df_all[df_all['Patient_Name'].isin(train_pats)].reset_index(drop=True)
+    df_test  = df_all[df_all['Patient_Name'].isin(test_pats)].reset_index(drop=True)
 
     n_p_train = df_train['Patient_Name'].nunique()
     n_p_test  = df_test['Patient_Name'].nunique()
     print(f"  Split: {len(df_train):,} train ({n_p_train} patients)"
-        f" / {len(df_test):,} test ({n_p_test} patients)")
-    
+          f" / {len(df_test):,} test ({n_p_test} patients)")
     return df_train, df_test
 
 
@@ -256,12 +251,13 @@ def evaluate_2d(model, df_test: pd.DataFrame, n_classes: int,
 def main():
     args = parse_args() 
 
-    if args.config:
-        cfg = importlib.import_module(args.config)
-        print(f"[run_all] Using config: {args.config}")
+    if args.task:
+        cfg = importlib.import_module(args.task)
+        print(f"[run_all] Using config: {args.task}")
 
-    
-    img_size = cfg.IMG_SIZE
+    print(cfg.DF_SOURCES)
+    img_size = _get_img_size()
+    primary_class = _get_primary_class()
 
     # Output directories
     os.makedirs(cfg.WEIGHTS_DIR, exist_ok=True)
@@ -277,44 +273,38 @@ def main():
         from qc4bias.QC.TrainQC.qc_generator_3D import QCGenerator
     else:
         from qc4bias.QC.TrainQC.qc_generator_2D import QCGenerator
-    
-    
-    print(args, img_size, cfg)
+
     gen_train = QCGenerator(
         df=df_train,
-        n_classes=cfg.N_CLASSES,
+        n_classes=args.n_classes,
         img_size=img_size,
-        batch_size=cfg.BATCH_SIZE,
+        batch_size=args.batch_size,
         augment=True,
         p_zero_image=cfg.P_ZERO_IMAGE,
-        primary_class=cfg.PRIMARY_CLASS,
+        primary_class=primary_class,
         dsc_min_for_crop=cfg.DSC_MIN_FOR_CROP,
-        steps_per_epoch=cfg.STEPS_PER_EPOCH,
+        steps_per_epoch=args.steps,
         synth_gmm_cfg=cfg.SYNTH_GMM,
-        slice_position=cfg.POSITIONAL_ENCODING,
     )
 
-    val_steps = max(50, len(df_test) // cfg.BATCH_SIZE)
+    val_steps = max(50, len(df_test) // args.batch_size)
     gen_val = QCGenerator(
         df=df_test,
-        n_classes=cfg.N_CLASSES,
+        n_classes=args.n_classes,
         img_size=img_size,
-        batch_size=cfg.BATCH_SIZE,
+        batch_size=args.batch_size,
         augment=False,
         p_zero_image=0.0,
         steps_per_epoch=val_steps,
-        slice_position=cfg.POSITIONAL_ENCODING,
     )
 
     # Model
     positional_enc = getattr(cfg, 'POSITIONAL_ENCODING', False)
-    model = build_model(cfg.N_CLASSES, img_size, positional_enc)
+    model = build_model(args.n_classes, img_size, positional_enc)
     model = compile_model(model, lr=cfg.LEARNING_RATE, decay=cfg.LR_DECAY)
-    
 
     # Callbacks
-    best_path = os.path.join(cfg.WEIGHTS_DIR, f'{cfg.MODEL_NAME}_best_no.keras')
-
+    best_path = os.path.join(cfg.WEIGHTS_DIR, f'{args.model_name}_best.keras')
     callbacks = [
         tf.keras.callbacks.ModelCheckpoint(
             filepath=best_path,
@@ -338,19 +328,19 @@ def main():
     ]
 
     # Training
-    print(f"\nTraining: {cfg.N_EPOCHS} epochs x {cfg.STEPS_PER_EPOCH} steps...")
+    print(f"\nTraining: {args.epochs} epochs x {args.steps} steps...")
     history = model.fit(
         gen_train,
-        epochs=cfg.N_EPOCHS,
-        steps_per_epoch=cfg.STEPS_PER_EPOCH,
+        epochs=args.epochs,
+        steps_per_epoch=args.steps,
         validation_data=gen_val,
         validation_steps=val_steps,
-        #callbacks=callbacks,
+        callbacks=callbacks,
         verbose=1,
     )
 
     # Save final model
-    final_path = os.path.join(cfg.WEIGHTS_DIR, f'{cfg.MODEL_NAME}_final.keras')
+    final_path = os.path.join(cfg.WEIGHTS_DIR, f'{args.model_name}_final.keras')
     model.save(final_path)
     print(f"\nFinal model: {final_path}")
     print(f"Best model: {best_path}")
@@ -363,9 +353,9 @@ def main():
     # 2D evaluation
     print(f"\nEvaluating on test set ({len(df_test):,} rows)...")
     best_model = tf.keras.models.load_model(best_path)
-    df_ae = evaluate_2d(best_model, df_test, cfg.N_CLASSES, img_size)
+    df_ae = evaluate_2d(best_model, df_test, args.n_classes, img_size)
 
-    ae_path = os.path.join(cfg.RESULTS_DIR, f'df_ae_2D_{cfg.MODEL_NAME}.csv')
+    ae_path = os.path.join(cfg.RESULTS_DIR, f'df_ae_2D_{args.model_name}.csv')
     df_ae.to_csv(ae_path, index=False)
     print(f"Absolute errors saved: {ae_path}")
 

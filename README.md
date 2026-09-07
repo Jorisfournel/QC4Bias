@@ -79,15 +79,66 @@ python -c "import tensorflow as tf; print('TensorFlow:', tf.__version__)"
 python -c "import qc4bias; print('qc4bias: OK')"
 ```
 
+## Example of usage with Total Segmentator MR dataset
+
+### 1. Dataset preparation
+
+```bash
+python scripts_datasets/TS/generate_TS_liver_DS.py
+```
+
+### 2. Generate QC dataset
+
+```bash
+cd src/qc4bias/QC/GenerateQCDataset
+python run_all.py --config config_totalsegmentator
+```
+
+### 3. Train QC model
+
+```bash
+cd src/qc4bias/QC/TrainQC
+python train_qc.py --config cfg_legacy_TS_Liver
+```
+
+### 3. Bias discovery/mitigation experiment
+
+YAML configuration in experiments/config_xp1.yaml
+
+```bash
+python experiments/exp_TS.py 
+```
+
 ---
 
 ## Dataset Preparation
 
-QC4Bias provides built-in extraction functions for several public cardiac MRI datasets, and supports any custom dataset as long as the data is in the expected format.
-
 ---
 
-### Option A — Supported public datasets (ACDC, M&Ms, EMIDEC)
+### Expected dataset structure 
+
+```
+your_dataset/
+├── df_dataset.csv # Necessary for bias discovery, optional to train QC model
+└── {PatientID}/
+    ├── images/          
+    │   ├── slice_000.png
+    │   └── ...
+    └── segmentations/    # single-channel PNG, uint8 (class indices)
+        ├── slice_000.png
+        └── ...
+```
+
+**df_dataset.csv:** a dataframe with the meta-informations for all subjects.
+**Images:** 3-channel PNG, pixel values [0, 255], normalized (CLAHE or min-max recommended).
+**Masks:** single-channel PNG, pixel value = class index (0 = background, 1 = class 1, ...).
+
+
+#### Total Segmentator example
+
+python scripts_datasets/TS/generate_TS_liver_DS.py
+
+#### Cardiac public datasets (ACDC, M&Ms, EMIDEC)
 
 Use the extraction functions in `src/qc4bias/ds_creation/extract_infos.py` to build a standardized metadata dataframe from the raw dataset folders, then call `CreateQC4BiasDataset()` to convert everything to the unified PNG format.
 
@@ -132,30 +183,12 @@ This handles Nifti resampling, histogram equalization, and saving in the expecte
 
 ---
 
-### Option B — Custom dataset or non-cardiac task
-
-If your data is not one of the above, build `df_infos` manually and call `CreateQC4BiasDataset()`, or produce the PNG files directly and write a CSV matching the expected format.
-
-#### Folder structure
-
-```
-your_dataset/
-├── df_dataset.csv
-└── {PatientID}/
-    ├── images_3ch/          # 3-channel PNG (RGB), uint8
-    │   ├── slice_000.png
-    │   └── ...
-    └── segmentations_gt/    # single-channel PNG, uint8 (class indices)
-        ├── slice_000.png
-        └── ...
-```
-
-**Images:** 3-channel PNG, pixel values [0, 255], normalized (CLAHE or min-max recommended).
-**Masks:** single-channel PNG, pixel value = class index (0 = background, 1 = class 1, ...).
 
 #### Metadata CSV (`df_dataset.csv`)
 
 `df_dataset.csv` is the **patient-level** metadata file produced by `CreateQC4BiasDataset()`. It has one row per patient (or per ED/ES frame), not one row per slice.
+
+Example for cardiac segmentation: 
 
 | Column | Description |
 |--------|-------------|
@@ -171,53 +204,36 @@ your_dataset/
 
 This file is used by `extract_experience_subsets()` to split patients into DA/DB/DC. It does **not** contain Dice scores or per-slice paths — those are in the QC training CSV, produced automatically by `GenerateQCDataset/run_all.py` (see next section).
 
-#### Building df_infos manually
-
-```python
-import pandas as pd
-
-rows = []
-for patient_id, path_image, path_mask in your_data_iterator:
-    rows.append({
-        'Patient_Name':       patient_id,
-        'DS_Origin':          'MyDataset',
-        'Path_Image_Origin':  path_image,        # Nifti or PNG folder
-        'Path_Mask_Origin':   path_mask,         # Nifti or PNG folder
-        'Data_Format_Origin': '3DNifti',         # '3DNifti', '4DNifti', or 'PNG Preprocessed'
-        'Has_Mask':           'GT',              # 'GT', 'NN' (predicted), or None
-        'Machine':            'Siemens 1.5T',
-        'Pathological_Group': 'Healthy',
-        'Age': 45, 'Sex': 'M', 'Weight': 70.0, 'Height': 175.0,
-    })
-
-df_infos = pd.DataFrame(rows)
-```
-
----
 
 
-## Generate a QC Training Dataset
+## Generate a QC Training Dataset with target DSC Loss
 
 The QC model requires a training set with **diverse segmentation quality** (Dice scores uniformly spread across [0, 1]). The `GenerateQCDataset` pipeline creates this by training multiple segmentation architectures with varying objectives and collecting their predictions.
 
 ### Quick start
 
 ```bash
-cd QC/GenerateQCDataset
-python run_all.py --data_dir /path/to/your_dataset --output_dir output/
+cd src/qc4bias/QC/GenerateQCDataset
+python run_all.py --config /path/to/config_file 
 ```
 
 This script:
-1. Trains 11 segmentation architectures (Segformer, U-Net, FPN, DeepLabV3+, ...) on your dataset
+1. Trains segmentation architectures (Segformer, U-Net, FPN, DeepLabV3+, ...) on your dataset
 2. Iteratively steers each model toward target Dice values to fill all histogram bins
-3. Saves predictions + Dice labels in `output/`
-4. Builds a final dataframe `output/df_qc_dataset.csv`
+3. Saves predictions + Dice labels
+4. Builds a final dataframe 
 
 ### Configuration
 
-Edit `QC/GenerateQCDataset/config.py` to adjust:
+Edit a config file (example in `QC/GenerateQCDataset/config_totalsegmentator`) to adjust:
 
 ```python
+
+DATASET_ROOT = '/path_to_dataset/'
+
+# Subject-level CSV (one row per patient, with Patient_Name + DS_Origin columns)
+DF_DATASET_PATH = os.path.join(DATASET_ROOT, 'df_totalsegmentator.csv')
+
 # Architectures to use (subset for faster runs)
 ARCHITECTURES_TO_RUN = [
     ('unet',       'resnet34',        'imagenet'),
@@ -233,17 +249,23 @@ N_BINS = 20
 
 # Minimum bin coverage before stopping
 MIN_BIN_COVERAGE = 0.90
+
+# If True: only save a mask (PNG + DF row) when its DSC bin is new for that
+# image. Avoids accumulating (image, bin) duplicates and fills df_minimal
+# more efficiently. Disabled by default for compatibility.
+ONLY_NEW_BINS = False
+
 ```
 
 ### Expected outputs
 
 ```
 output/
-├── {arch_name}/
-│   ├── images/           # PNG predictions
-│   ├── masks/            # PNG ground truth masks
-│   └── df_minimal.csv    # Dice scores per image
-└── df_qc_dataset.csv     # Merged dataframe (ready for QC training)
+├────── figures/segformer_mit_b2/ # Visual reports of generated masks and DSC distribution
+│   ├── histograms/ #Json objects to track and balance DSC histogram
+│   ├── predictions/segformer_mit_b2/      # PNG ground truth masks
+│   └── dataframes/segformer_mit_b2.csv   # Metrics scores per image
+└── df_global.csv     # Merged dataframe over different archs (ready for QC training)
 ```
 
 ---
@@ -253,6 +275,11 @@ output/
 The QC model takes as input an image + its segmentation prediction and outputs an estimated Dice score per class.
 
 **Default mode: real image as input** (no synthetic augmentation, no image zeroing). 
+
+```bash
+cd src/qc4bias/QC/TrainQC
+python train_qc.py --config cfg_legacy_TS_Liver
+```
 
 ### 1. Configure your dataset
 
@@ -320,23 +347,16 @@ QC/TrainQC/output/
 | Mixed | `0.3` | `False` | 30% mask-only, 70% real image |
 | SynthGMM | `0.3` | `True` | Synthetic images from masks (GMM) |
 
-To compare all modes at once:
 
-```bash
-cd QC/TrainQC
-python compare_archs.py
-```
-
-This runs 3 experiments in parallel (nnunet+GMM, legacy+GMM, best+real image) and saves results in `output_compare/`.
 
 ---
 
 ## Run Experiments
 
-The file [experiments/run_experiment.py](experiments/run_experiment.py) is a ready-to-use template for a full bias detection + mitigation experiment. Copy it, edit the configuration block at the top, and run it.
+An example of script and configuration to run a bias discovery experiment can be found at [experiments/exp_TS.py](experiments/exp_TS.py) goes with config_xp1.yaml.
 
 ```bash
-python experiments/run_experiment.py
+python experiments/exp_TS.py
 ```
 
 ### Experimental design
@@ -356,34 +376,6 @@ Step 0 : train on DA → infer on DB+DC → QC evaluation → bias boxplots
 Step 1 : add QC-filtered pseudo-labels from DB to DA → retrain → re-evaluate
 ...
 Step N : idem
-```
-
-### Configuration to edit
-
-Open `experiments/run_experiment.py`. Everything to change is in **section 1** (lines ~30–70):
-
-```python
-DF_DATASET_PATH = "/path/to/your/df_dataset.csv"  # your metadata CSV
-
-BIAS_AXIS      = "Pathological_Group"  # column to measure bias on
-GROUP_TRAIN_DA = "Healthy"             # subgroup used for initial training
-N_TRAIN_DA     = 100                   # number of training slices in DA
-CONDITION_DA   = lambda df: df["DS_Origin"] == "MyDataset"  # optional filter on DA
-
-ARCH      = "unet"      # segmentation arch: 'unet', 'segformer', 'fpn', 'deeplabv3plus', ...
-ENCODER   = "resnet34"  # encoder backbone — see segmentation-models-pytorch docs
-N_CLASSES = 3
-
-QC_WEIGHTS_PATH = "QC/TrainQC/output/weights/my_qc_model_best.keras"
-
-N_MITIGATION_STEPS = 3   # 0 = detection only, no retraining
-PSEUDO_LABEL_CRITERIA = {          # see run_experiment.py for full format
-    "3D_in": {}, "2D_in": {}, "2D_out": {},
-    "Groups": [], "DS_Origin": [],
-    "gap HCM": 0.0, "gap ES": 0.0,
-}
-
-OUTPUT_ROOT = "Experiments/my_experiment"
 ```
 
 ### Outputs
@@ -418,7 +410,7 @@ qc4bias/
 │   ├── visualization/            # Plotting utilities
 │   └── synth_gmm.py              # SynthSeg-style augmentation (optional)
 │
-├── QC/
+├── src/qc4bias/QC/
 │   ├── GenerateQCDataset/        # QC training data generation (PyTorch)
 │   │   ├── run_all.py            # Main entry point
 │   │   ├── config.py             # Architectures, phases, bins
@@ -431,7 +423,8 @@ qc4bias/
 │
 ├── experiments/
 │   └── run_experiment.py         # Template: bias detection + mitigation
-│
+│   └── config_experiment.yaml
+
 ├── setup_env.sh                  # One-command environment setup
 ├── pyproject.toml                # Package metadata & dependencies
 └── README.md
@@ -444,7 +437,7 @@ qc4bias/
 If you use this code, please cite our paper:
 
 ```bibtex
-@article{qc4bias2025,
+@article{qc4bias2026,
   title   = {TODO},
   author  = {TODO},
   journal = {TODO},

@@ -80,7 +80,7 @@ def build_model(n_classes: int, img_size: int,
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument('--config', default=None,
-                   help='Path to TaskConfig YAML (overrides config_train.py values)')
+                   help='Path to TaskConfig (overrides config_train.py values)')
     return p.parse_args()
 
 
